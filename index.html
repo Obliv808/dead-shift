@@ -570,7 +570,8 @@
     <div class="hazard-rule"></div>
     <p class="brief">Clock in at <b>HQ</b>, gear up, then drop into <b>The Quarry</b>:
       bank the day's <b>loot quota</b> on the extraction pad before the clock runs out,
-      stand on the pad and <b>hold E</b> to extract. Meet quota and the payout lands in
+      stand on the pad and <b>hold E</b> to extract. Every miner clocks in in the
+      <b>spawn room</b> just south of the pad — the monsters don't go in there. Meet quota and the payout lands in
       your bank — spend it on gear, then work a harder shift tomorrow.</p>
     <p class="brief" style="font-size:14.5px;">Loot glows: <b style="color:#57f2d8;">teal minerals</b> ·
       <b style="color:#ffb52e;">amber scrap</b> · <b style="color:#c99aff;">violet-gold artifacts</b> ·
@@ -1334,7 +1335,7 @@ function mpIsGuest() { return mp.mode === "guest"; }
 /* ---------------- The Quarry layout ----------------
    The mine is carved out of a grid of 2m tiles. Rooms and corridors
    are rectangles; anything not carved stays solid rock (and collides). */
-var TILE = 2, COLS = 38, ROWS = 19, WALL_H = 3.8;
+var TILE = 2, COLS = 38, ROWS = 23, WALL_H = 3.8;   // rows 19-22: spawn room south of the hall
 var grid = [];
 for (var r0 = 0; r0 < ROWS; r0++) { grid.push(new Array(COLS).fill("#")); }
 function carve(c1, r1, c2, r2) {
@@ -1342,7 +1343,12 @@ function carve(c1, r1, c2, r2) {
 }
 function block(c, r) { grid[r][c] = "#"; }
 // Rooms
-carve(11, 14, 16, 17);   // extraction hall (spawn)
+carve(11, 14, 16, 17);   // extraction hall (pad)
+// Spawn room (clock-in chamber): a dedicated room south of the hall,
+// joined by one clear doorway (cols 13-14) in the partition row 18.
+// Every miner spawns here, facing the doorway and the pad beyond it.
+carve(11, 19, 16, 21);   // spawn room
+carve(13, 18, 14, 18);   // spawn-room doorway
 carve(1, 14, 7, 17);     // south-west storage
 carve(19, 14, 24, 17);   // south-east generator room
 carve(10, 8, 15, 11);    // central junction
@@ -1374,7 +1380,9 @@ carve(30, 4, 31, 14);    // wing west shaft
 carve(33, 4, 34, 14);    // wing east shaft
 // Interior rock pillars / stubs so rooms aren't empty boxes
 block(13, 2); block(12, 10); block(3, 9); block(22, 10);
-block(2, 3); block(23, 2); block(20, 15); block(5, 15); block(14, 16);
+block(2, 3); block(23, 2); block(20, 15); block(5, 15);
+// (no pillar at 14,16: it intruded on the pad corner and blocked the
+// straight spawn-doorway -> extraction-pad lane)
 // wing pillars (machinery cores / roof falls) so the new rooms loop too
 block(32, 2); block(32, 10); block(32, 15); block(28, 8); block(35, 4);
 // Seal the deep chamber's west mouth: the NE dig site is only reachable
@@ -1384,6 +1392,32 @@ block(19, 2); block(19, 3);
 function tileX(c) { return (c - (COLS - 1) / 2) * TILE; }
 function tileZ(r) { return (r - (ROWS - 1) / 2) * TILE; }
 function isFloor(c, r) { return c >= 0 && r >= 0 && c < COLS && r < ROWS && grid[r][c] === "."; }
+
+/* Spawn room geometry + the four crew slots. Slots are a 2x2 muster
+   formation centred on the doorway, 1.8m apart, every one validated
+   clear of colliders at placement time (see spawnSlotPos). Slot 1 is
+   the solo/host spawn. All four face north, through the doorway to
+   the extraction pad. The room is a monster safe zone, like the pad
+   ring: nav, direct steering and attacks all respect it. */
+var SPAWN_ROOM = {
+  minX: tileX(11) - TILE / 2, maxX: tileX(16) + TILE / 2,
+  minZ: tileZ(18) - TILE / 2, maxZ: tileZ(21) + TILE / 2,
+  doorX: (tileX(13) + tileX(14)) / 2, doorZ: tileZ(18)
+};
+var SPAWN_SLOTS = [
+  { x: tileX(13) + 0.1, z: tileZ(20) - 0.4 },   // 1: front-left (solo/host)
+  { x: tileX(14) - 0.1, z: tileZ(20) - 0.4 },   // 2: front-right
+  { x: tileX(13) + 0.1, z: tileZ(20) + 1.4 },   // 3: back-left
+  { x: tileX(14) - 0.1, z: tileZ(20) + 1.4 }    // 4: back-right
+];
+var SPAWN = { x: SPAWN_SLOTS[0].x, z: SPAWN_SLOTS[0].z, yaw: 0 };   // facing north, doorway + pad ahead
+var SPAWN_OFFSETS = SPAWN_SLOTS.map(function (slot) {
+  return [slot.x - SPAWN.x, slot.z - SPAWN.z];
+});
+function inSpawnSafeZone(x, z) {
+  return x > SPAWN_ROOM.minX - 0.4 && x < SPAWN_ROOM.maxX + 0.4 &&
+         z > SPAWN_ROOM.minZ - 0.3 && z < SPAWN_ROOM.maxZ + 0.4;
+}
 
 /* Colliders: flat list of axis-aligned boxes {minX,maxX,minZ,maxZ} */
 var colliders = [];
@@ -1461,6 +1495,8 @@ function hangingLight(c, r, opts) {
   return light;
 }
 hangingLight(13, 14, { intensity: 30, real: true });            // extraction hall
+hangingLight(13, 20, { intensity: 28, real: true });            // spawn room (clock-in)
+hangingLight(11, 19); hangingLight(15, 19);                     // spawn room corners
 hangingLight(4, 15);                                // SW storage
 hangingLight(21, 15);                               // SE generator
 hangingLight(12, 12);                               // main shaft south
@@ -1656,6 +1692,9 @@ rockPile(33, 1, 0.4, 0.4, 0.8); rockPile(28, 16, -0.3, 0.3, 1.0);
     e.set(Math.PI + (Math.random() - .5) * .25, Math.random() * 3, (Math.random() - .5) * .25);
     q.setFromEuler(e);
     v.set(tileX(c) + (Math.random() - .5) * 1.7, WALL_H - 0.5 * sc, tileZ(r) + (Math.random() - .5) * 1.7);
+    // keep the clock-in doorway + sign clear of hanging rock
+    if (v.z > SPAWN_ROOM.minZ - 1 && v.z < SPAWN_ROOM.minZ + 3.5 &&
+        v.x > SPAWN_ROOM.doorX - 2.2 && v.x < SPAWN_ROOM.doorX + 2.2) continue;
     s.set(sc, sc, sc);
     m.compose(v, q, s); stal.setMatrixAt(placed++, m);
   }
@@ -2064,6 +2103,159 @@ var padBeamMat = null, padLightRef = null;
   [-1.4, 1.4].forEach(function (o) {
     var chain = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.55, 6), MAT.ironDark);
     chain.position.set(PAD.x + o, WALL_H - 0.27, PAD.z - 1.9); scene.add(chain);
+  });
+})();
+
+/* ---------------- Spawn room (clock-in chamber) ----------------
+   Dressing for the carved room south of the extraction hall. Props
+   hug the walls; the muster formation and the doorway lane stay
+   completely clear (slots are collider-validated at spawn time).
+   Monsters treat the room as a safe zone, same as the pad ring. */
+(function buildSpawnRoom() {
+  var doorX = SPAWN_ROOM.doorX, doorZ = SPAWN_ROOM.doorZ;
+  var southFace = SPAWN_ROOM.minZ + TILE;      // partition face inside the room
+  var northFace = SPAWN_ROOM.minZ;             // partition face in the hall
+  var southWall = SPAWN_ROOM.maxZ;             // room's south wall face
+
+  /* doorway frame: steel posts + hazard lintel, threshold strip and
+     a green guide line from the muster rings to the door */
+  [-2.02, 2.02].forEach(function (o) {
+    box(0.34, WALL_H, 0.6, MAT.ironDark, doorX + o, WALL_H / 2, doorZ, 0, true);
+    var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), MAT.padGlow);
+    lamp.position.set(doorX + o, 2.55, southFace + 0.12); scene.add(lamp);
+    var glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: 0x2effa8, transparent: true, opacity: 0.55,
+      depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    glow.scale.set(0.85, 0.85, 1); glow.position.copy(lamp.position); scene.add(glow);
+  });
+  var lintel = box(4.6, 0.55, 0.66, MAT.hazard, doorX, WALL_H - 0.28, doorZ, 0, false);
+  lintel.castShadow = false;
+  var threshold = box(3.9, 0.04, 0.55, MAT.hazard, doorX, 0.02, southFace + 0.3, 0, false);
+  threshold.castShadow = false;
+  var guide = box(0.18, 0.03, 2.7, MAT.padGlow, doorX, 0.015, southFace + 1.9, 0, false);
+  guide.castShadow = false;
+
+  /* hanging CLOCK IN sign over the doorway, readable from both sides */
+  var clockSignMat = new THREE.MeshStandardMaterial({
+    map: signTexture("CLOCK IN", "CREW SPAWN · SHIFT STARTS HERE", "#0d2b1e", "#2effa8"),
+    roughness: 0.6, emissive: 0x063d26, emissiveIntensity: 0.5
+  });
+  var clockSign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.28), clockSignMat);
+  clockSign.position.set(doorX, 3.0, southFace + 0.35); scene.add(clockSign);
+  var clockSignBack = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.28), clockSignMat);
+  clockSignBack.rotation.y = Math.PI;
+  clockSignBack.position.set(doorX, 3.0, southFace + 0.33); scene.add(clockSignBack);
+  [-1.45, 1.45].forEach(function (o) {
+    var chain = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.5, 6), MAT.ironDark);
+    chain.position.set(doorX + o, WALL_H - 0.25, southFace + 0.35); scene.add(chain);
+  });
+  /* partition signs: safety board + pad pointer inside, crew-spawn
+     marker on the hall side so returning miners can find the door */
+  wallSign("SAFETY FIRST", "MONSTERS DO NOT CLOCK IN", "#2a2118", "#ffb52e",
+           tileX(11) + 1, 2.45, southFace + 0.04, 0, 3.0);
+  wallSign("EXTRACTION", "PAD THROUGH THE DOOR", "#0d2b1e", "#2effa8",
+           tileX(16) - 1, 2.45, southFace + 0.04, 0, 3.0);
+  wallSign("CREW SPAWN", "CLOCK IN · LOCKERS · BENCHES", "#0d2b1e", "#2effa8",
+           tileX(16) - 1, 2.45, northFace - 0.04, Math.PI, 3.0);
+
+  /* numbered muster rings on the floor, one per crew slot */
+  SPAWN_SLOTS.forEach(function (slot, i) {
+    var disc = new THREE.Mesh(new THREE.CircleGeometry(0.52, 32),
+      new THREE.MeshStandardMaterial({ color: 0x0d2b1e, emissive: 0x0a5c3a,
+        emissiveIntensity: 0.55, roughness: 0.6 }));
+    disc.rotation.x = -Math.PI / 2; disc.position.set(slot.x, 0.02, slot.z);
+    disc.receiveShadow = true; scene.add(disc);
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.035, 8, 40), MAT.padGlow);
+    ring.rotation.x = Math.PI / 2; ring.position.set(slot.x, 0.035, slot.z); scene.add(ring);
+    var num = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.5),
+      new THREE.MeshStandardMaterial({ map: signTexture("SLOT " + (i + 1), "", "#0d2b1e", "#2effa8"),
+        roughness: 0.6, transparent: false }));
+    num.rotation.x = -Math.PI / 2; num.position.set(slot.x, 0.04, slot.z);
+    num.receiveShadow = true; scene.add(num);
+  });
+
+  /* locker banks against the south wall (west + east, centre kept
+     clear behind the muster rings), numbered like the slots */
+  var lockerMats = [0x2f5a52, 0x74552a, 0x3c4a5a].map(function (hex) {
+    return new THREE.MeshStandardMaterial({ color: hex, roughness: 0.55, metalness: 0.55 });
+  });
+  function lockerBank(firstX, firstNum) {
+    for (var i = 0; i < 3; i++) {
+      var x = firstX + i * 0.9, z = southWall - 0.32;
+      box(0.84, 1.92, 0.56, lockerMats[(firstNum + i) % 3], x, 0.96, z, 0, false);
+      box(0.68, 1.68, 0.04, MAT.ironDark, x, 0.94, z - 0.29, 0, false);
+      for (var v = 0; v < 3; v++) {
+        box(0.44, 0.045, 0.03, MAT.steel, x, 1.58 - v * 0.11, z - 0.32, 0, false);
+      }
+      box(0.05, 0.3, 0.05, MAT.steel, x + 0.26, 0.95, z - 0.33, 0, false);
+      var plate = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.14),
+        new THREE.MeshStandardMaterial({
+          map: signTexture("0" + (firstNum + i + 1), "", "#232323", "#ffb52e"), roughness: 0.6 }));
+      plate.position.set(x, 1.78, z - 0.32); plate.rotation.y = Math.PI; scene.add(plate);
+    }
+    addCollider(firstX + 0.9, southWall - 0.32, 1.38, 0.3);
+  }
+  lockerBank(tileX(11) + 0.1, 0);
+  lockerBank(tileX(15) + 0.1, 3);
+  /* a crate + spare gear on top of the west lockers */
+  box(0.8, 0.55, 0.5, MAT.crate, tileX(11) + 0.55, 2.2, southWall - 0.35, 0.15, false);
+
+  /* benches along the west and east walls */
+  [SPAWN_ROOM.minX + 0.38, SPAWN_ROOM.maxX - 0.38].forEach(function (x) {
+    for (var slat = -1; slat <= 1; slat++) {
+      box(0.16, 0.07, 3.4, MAT.wood, x + slat * 0.19, 0.48, tileZ(20), 0, false);
+    }
+    [-1.45, 1.45].forEach(function (o) {
+      box(0.5, 0.45, 0.12, MAT.ironDark, x, 0.23, tileZ(20) + o, 0, false);
+    });
+    addCollider(x, tileZ(20), 0.3, 1.72);
+  });
+  /* hard hats left on the east bench */
+  [tileZ(20) - 0.9, tileZ(20) + 0.35].forEach(function (z, i) {
+    var hat = new THREE.Mesh(
+      new THREE.SphereGeometry(0.17, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      i ? MAT.barrelYel : MAT.barrelRed);
+    hat.position.set(SPAWN_ROOM.maxX - 0.38, 0.52, z); hat.castShadow = true; scene.add(hat);
+    var brim = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.24, 0.03, 16),
+      i ? MAT.barrelYel : MAT.barrelRed);
+    brim.position.set(SPAWN_ROOM.maxX - 0.38, 0.525, z); scene.add(brim);
+  });
+
+  /* time-clock console just inside the door, east side */
+  var tcX = doorX + 2.85, tcZ = southFace + 0.55;
+  box(0.8, 1.15, 0.45, MAT.metal, tcX, 0.58, tcZ, 0, true);
+  var screen = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.4),
+    new THREE.MeshStandardMaterial({
+      map: signTexture("CLOCK IN", "SHIFT START", "#0d2b1e", "#2effa8"),
+      roughness: 0.5, emissive: 0x063d26, emissiveIntensity: 0.6 }));
+  screen.position.set(tcX, 0.92, tcZ + 0.24); scene.add(screen);
+  var tcLamp = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), MAT.padGlow);
+  tcLamp.position.set(tcX + 0.28, 1.24, tcZ + 0.1); scene.add(tcLamp);
+
+  /* crate stack in the north-west corner, clear of the doorway lane */
+  box(1.0, 1.0, 1.0, MAT.crate, SPAWN_ROOM.minX + 0.75, 0.5, southFace + 0.8, 0.1, true);
+  box(0.72, 0.72, 0.72, MAT.crate, SPAWN_ROOM.minX + 0.7, 1.36, southFace + 0.75, -0.18, false);
+  barrel(16, 19, -0.45, 0.45, MAT.barrelBlue);
+
+  /* wall clock over the muster rings + a pipe run along the south wall */
+  var clockFace = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.07, 24),
+    new THREE.MeshStandardMaterial({ color: 0xe8e0d0, roughness: 0.5 }));
+  clockFace.rotation.x = Math.PI / 2;
+  clockFace.position.set(doorX, 2.75, southWall - 0.06); scene.add(clockFace);
+  var rim = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.035, 8, 28), MAT.ironDark);
+  rim.position.set(doorX, 2.75, southWall - 0.1); scene.add(rim);
+  [[0.05, 0.22, 0.5], [0.035, 0.3, 2.4]].forEach(function (hand) {
+    var h = box(hand[0], hand[1], 0.02, MAT.ironDark,
+                doorX + Math.sin(hand[2]) * hand[1] / 2,
+                2.75 + Math.cos(hand[2]) * hand[1] / 2, southWall - 0.11, 0, false);
+    h.rotation.z = -hand[2]; h.castShadow = false;
+  });
+  [-0.35, 0.35].forEach(function (o) {
+    var pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 11.4, 10), MAT.rust);
+    pipe.rotation.z = Math.PI / 2;
+    pipe.position.set((SPAWN_ROOM.minX + SPAWN_ROOM.maxX) / 2, 3.35 + o * 0.5, southWall - 0.3 + o * 0.4);
+    scene.add(pipe);
   });
 })();
 
@@ -2760,8 +2952,7 @@ function scheduleMusic() {
 }
 
 /* ---------------- Player state ---------------- */
-var SPAWN = { x: tileX(13) + 0.5, z: tileZ(17) + 0.4, yaw: 0 }; // facing north, pad ahead
-var SPAWN_OFFSETS = [[0, 0], [-1.7, 0.7], [1.7, 0.7], [0, 1.5]];   // crew slots in the hall
+/* SPAWN / SPAWN_SLOTS are defined with the map layout above. */
 var player = {
   pos: new THREE.Vector3(SPAWN.x, 0, SPAWN.z),
   velY: 0, grounded: true, yaw: SPAWN.yaw, pitch: 0,
@@ -2923,6 +3114,80 @@ function movePlayer(dx, dz) {
   // axis-separated so you slide along walls instead of sticking
   if (!collides(player.pos.x + dx, player.pos.z)) player.pos.x += dx;
   if (!collides(player.pos.x, player.pos.z + dz)) player.pos.z += dz;
+}
+
+/* ---------------- Spawn placement (validated, never in a wall) ----------------
+   The old hall slots sat south of the hall's south wall, so crew
+   members 2-4 spawned embedded in rock and could not move. Now every
+   spawn path (solo, host, guest start, mid-shift join, rejoin) goes
+   through spawnSlotPos, which checks the slot against every collider
+   with margin beyond the player capsule and falls back to the
+   nearest validated clear point in the spawn room. */
+function spawnClearance(x, z) {
+  // metres between the player capsule edge and the nearest collider
+  var best = Infinity;
+  for (var i = 0; i < colliders.length; i++) {
+    var b = colliders[i];
+    if (b.disabled) continue;
+    var cx = Math.max(b.minX, Math.min(x, b.maxX));
+    var cz = Math.max(b.minZ, Math.min(z, b.maxZ));
+    var d = Math.hypot(x - cx, z - cz) - PLAYER_R;
+    if (d < best) best = d;
+  }
+  return best;
+}
+function nearestClearSpawnPoint(x, z) {
+  var best = null, bestD2 = Infinity;
+  function consider(cx, cz) {
+    if (collidesAt(cx, cz, PLAYER_R + 0.14)) return;
+    var d2 = (cx - x) * (cx - x) + (cz - z) * (cz - z);
+    if (d2 < bestD2) { bestD2 = d2; best = { x: cx, z: cz }; }
+  }
+  SPAWN_SLOTS.forEach(function (slot) { consider(slot.x, slot.z); });
+  for (var gx = SPAWN_ROOM.minX + 0.8; gx <= SPAWN_ROOM.maxX - 0.79; gx += 0.4) {
+    for (var gz = SPAWN_ROOM.minZ + 2.8; gz <= SPAWN_ROOM.maxZ - 0.79; gz += 0.4) {
+      consider(gx, gz);
+    }
+  }
+  return best || { x: SPAWN_SLOTS[0].x, z: SPAWN_SLOTS[0].z };
+}
+function spawnSlotPos(index) {
+  var i = Math.max(0, Math.min(SPAWN_SLOTS.length - 1, Math.floor(Number(index)) || 0));
+  var slot = SPAWN_SLOTS[i];
+  if (collidesAt(slot.x, slot.z, PLAYER_R + 0.14)) {
+    return nearestClearSpawnPoint(slot.x, slot.z);
+  }
+  return { x: slot.x, z: slot.z };
+}
+function placePlayerAtSpawnSlot(index) {
+  var pos = spawnSlotPos(index);
+  player.pos.set(pos.x, 0, pos.z);
+  player.yaw = SPAWN.yaw; player.pitch = 0; player.velY = 0;
+  knockX = 0; knockZ = 0;
+  return pos;
+}
+function placeEntryAtSpawnSlot(entry, index) {
+  var pos = spawnSlotPos(index);
+  entry.pos.set(pos.x, 0, pos.z);
+  if (entry.renderPos) entry.renderPos.copy(entry.pos);
+  entry.yaw = SPAWN.yaw; entry.pitch = 0;
+  entry.lastPosX = pos.x; entry.lastPosZ = pos.z;
+  entry.lastStateAt = performance.now();
+  return pos;
+}
+/* Safety net: normal movement can never embed the capsule (every step
+   is destination-checked), but if anything ever does — a gate collider
+   re-arming on reset, a bad packet, a future map edit — recover to
+   the nearest validated clear point in the spawn room instead of
+   leaving the miner stuck in rock. Only fires while overlapping
+   geometry, so it cannot be used as a teleport. */
+function ensurePlayerNotEmbedded() {
+  if (!collides(player.pos.x, player.pos.z)) return false;
+  var pos = nearestClearSpawnPoint(player.pos.x, player.pos.z);
+  player.pos.set(pos.x, 0, pos.z);
+  player.velY = 0; knockX = 0; knockZ = 0;
+  if (gameState === "playing") toast("UNSTUCK — BACK AT CLOCK-IN", 2600);
+  return true;
 }
 
 /* ---------------- Interaction ---------------- */
@@ -3366,9 +3631,7 @@ function resetGame(opts) {
   setAlarm(false);
   resetMonster();
   resetAuditor();
-  var spawnOff = SPAWN_OFFSETS[opts.spawnIndex || 0] || SPAWN_OFFSETS[0];
-  player.pos.set(SPAWN.x + spawnOff[0], 0, SPAWN.z + spawnOff[1]);
-  player.yaw = SPAWN.yaw; player.pitch = 0; player.velY = 0;
+  placePlayerAtSpawnSlot(opts.spawnIndex || 0);   // validated slot in the spawn room
   player.stamina = 1; player.exhausted = false;
   setFlashlight(true);
   lastTimerShown = -1;
@@ -4159,7 +4422,7 @@ var MONSTER_R = 0.42;
 var NAV_CELL = 0.4, NAV_R = 0.46;
 var NAV_MIN_X = -COLS * TILE / 2, NAV_MIN_Z = -ROWS * TILE / 2;
 var NAV_COLS = Math.round(COLS * TILE / NAV_CELL);   // 190 (east wing included)
-var NAV_ROWS = Math.round(ROWS * TILE / NAV_CELL);   // 95
+var NAV_ROWS = Math.round(ROWS * TILE / NAV_CELL);   // 115 (spawn room included)
 var navGrid = new Uint8Array(NAV_COLS * NAV_ROWS);       // static body-clear cells
 var navGateCells = new Uint8Array(NAV_COLS * NAV_ROWS);  // cells the closed gate blocks
 var navShortcutCells = new Uint8Array(NAV_COLS * NAV_ROWS);  // cells the barred shortcut blocks
@@ -4207,10 +4470,13 @@ function navCollides(x, z, radius) {
   }
   return false;
 }
-/* Static clearance: body fits, and outside the pad's safe ring. */
+/* Static clearance: body fits, outside the pad's safe ring, and
+   outside the spawn room (monsters never enter clock-in; a target in
+   there routes them to the doorway threshold instead). */
 function navPointClearStatic(x, z, radius) {
   var pdx = x - PAD.x, pdz = z - PAD.z;
   if (pdx * pdx + pdz * pdz < 9.12) return false;   // pad safe ring (3.02m)
+  if (inSpawnSafeZone(x, z)) return false;           // spawn-room safe zone
   return !navCollides(x, z, radius);
 }
 function gateNavBlocked() { return !gateOpen || gateAnim < 0.8; }
@@ -4580,6 +4846,10 @@ function monsterStep(dx, dz) {
     } else if (collidesAt(x, z, MONSTER_R)) return false;
     var padDist = Math.hypot(x - PAD.x, z - PAD.z);
     if (padDist < 3.0 && padDist < curPad) return false;   // pad safe zone
+    // spawn-room safe zone: never cross the clock-in threshold
+    // (if somehow inside, only moves back out are allowed)
+    if (inSpawnSafeZone(x, z) &&
+        (!inSpawnSafeZone(monster.pos.x, monster.pos.z) || z > monster.pos.z + 0.001)) return false;
     return true;
   }
   var x0 = monster.pos.x, z0 = monster.pos.z;
@@ -4868,7 +5138,8 @@ function updateMonster(dt) {
   }
   if (extractProgress <= 0) monster.backedOff = false;
   var anyOnPad = living.some(function (entry) {
-    return Math.hypot(entry.pos.x - PAD.x, entry.pos.z - PAD.z) < 2.2;
+    return Math.hypot(entry.pos.x - PAD.x, entry.pos.z - PAD.z) < 2.2 ||
+           inSpawnSafeZone(entry.pos.x, entry.pos.z);
   });
   if (anyOnPad && (monster.state === "chase" || monster.state === "investigate") && padDist < 6.5) {
     monster.safeTimer += dt;
@@ -4898,7 +5169,8 @@ function updateMonster(dt) {
       var victimLos = victim && (victimDist < 1.6 ||
         hasLOS(monster.pos.x, monster.pos.z, victim.pos.x, victim.pos.z));
       // 32: three hits lethal, wind-up/cooldown keep escape possible
-      if (victim && victimDist < 2.45 && victimLos) {
+      if (victim && victimDist < 2.45 && victimLos &&
+          !inSpawnSafeZone(victim.pos.x, victim.pos.z)) {
         damageEntry(victim, 32, monster.pos.x, monster.pos.z, "foreman");
       } else sfx("whoosh");
       monster.attackEntry = null;
@@ -4907,7 +5179,8 @@ function updateMonster(dt) {
     monster.pauseTimer -= dt;
     monster.speedCurrent = 0;
   } else if (!grace && monster.state === "chase" && focus && distP < 1.95 &&
-             monster.attackCooldown <= 0 && padDist >= 3.0) {
+             monster.attackCooldown <= 0 && padDist >= 3.0 &&
+             !inSpawnSafeZone(focus.pos.x, focus.pos.z)) {
     monster.windup = 0.55;
     monster.attackEntry = focus;
     monster.speedCurrent = 0;
@@ -5289,7 +5562,7 @@ function updateDangerHUD() {
 })();
 function resetAuditor() {
   auditor.active = shiftCfg.day >= 2;   // Day 1 stays Foreman-only (host's day in co-op)
-  auditor.pos.set(tileX(22), 0, tileZ(9));   // mid-mine, ~24m from spawn (was ~47m in ore processing)
+  auditor.pos.set(tileX(22), 0, tileZ(9));   // mid-mine, ~28m from spawn (was ~47m in ore processing)
   auditor.yaw = -Math.PI / 2;
   auditor.state = "stalk";
   auditor.path = []; auditor.goal = null; auditor.repathTimer = 0;
@@ -5353,6 +5626,8 @@ function auditorStep(dx, dz) {
     } else if (collidesAt(x, z, AUDITOR_R)) return false;
     var padDist = Math.hypot(x - PAD.x, z - PAD.z);
     if (padDist < 3.0 && padDist < curPad) return false;   // pad safe zone
+    if (inSpawnSafeZone(x, z) &&
+        (!inSpawnSafeZone(auditor.pos.x, auditor.pos.z) || z > auditor.pos.z + 0.001)) return false;
     return true;
   }
   var x0 = auditor.pos.x, z0 = auditor.pos.z;
@@ -5567,7 +5842,8 @@ function updateAuditor(dt) {
 
   /* pad safe zone: never camps the extraction pad */
   var anyOnPadA = living.some(function (entry) {
-    return Math.hypot(entry.pos.x - PAD.x, entry.pos.z - PAD.z) < 2.2;
+    return Math.hypot(entry.pos.x - PAD.x, entry.pos.z - PAD.z) < 2.2 ||
+           inSpawnSafeZone(entry.pos.x, entry.pos.z);
   });
   if (anyOnPadA && distP < 8 && auditor.state !== "reposition" && auditor.state !== "retreat") {
     auditor.windup = 0;
@@ -5592,7 +5868,8 @@ function updateAuditor(dt) {
     } else if (auditor.windup <= 0) {
       auditor.strikeAnim = 0.3;
       auditor.attackCooldown = 3;
-      if (focus && distP < 2.05 && padDist >= 3.0) {
+      if (focus && distP < 2.05 && padDist >= 3.0 &&
+          !inSpawnSafeZone(focus.pos.x, focus.pos.z)) {
         damageEntry(focus, 26, auditor.pos.x, auditor.pos.z, "auditor");
       } else {
         sfx("whoosh");
@@ -5607,7 +5884,8 @@ function updateAuditor(dt) {
     return;
   }
   if (auditor.state === "stalk" && focus && distP < 1.75 &&
-      auditor.attackCooldown <= 0 && padDist >= 3.0) {
+      auditor.attackCooldown <= 0 && padDist >= 3.0 &&
+      !inSpawnSafeZone(focus.pos.x, focus.pos.z)) {
     auditor.windup = 0.35;
     auditor.speedCurrent = 0;
     auditor.threatened = true;
@@ -5746,6 +6024,7 @@ function updatePlayer(dt) {
     el["crosshair"].className = "";
     return;
   }
+  ensurePlayerNotEmbedded();   // safety net: never stay stuck in geometry
   var inputOff = localPaused || mp.chatOpen;
   var crouch = !inputOff && !localDowned &&
     (keys["ControlLeft"] || keys["ControlRight"] || keys["KeyC"] || touchCrouch);
@@ -6036,13 +6315,14 @@ function updatePlayer(dt) {
   }
 }
 
-/* Menu camera: slow drift in the extraction hall so the start
-   screen sits over a live scene, not a black void. */
+/* Menu camera: slow drift in the spawn room, looking through the
+   clock-in doorway at the extraction pad, so the start screen sits
+   over a live scene, not a black void. */
 function menuCamera(t) {
-  var sway = reduceMotion ? 0 : Math.sin(t * 0.00016) * 0.22;
-  camera.position.set(SPAWN.x - 3.4, 1.9 + (reduceMotion ? 0 : Math.sin(t * 0.0004) * 0.06), SPAWN.z + 0.4);
+  var sway = reduceMotion ? 0 : Math.sin(t * 0.00016) * 0.16;
+  camera.position.set(SPAWN.x - 3.6, 1.9 + (reduceMotion ? 0 : Math.sin(t * 0.0004) * 0.06), SPAWN.z + 1.6);
   camera.rotation.order = "YXZ";
-  camera.rotation.y = -0.32 + sway;
+  camera.rotation.y = -0.62 + sway;
   camera.rotation.x = -0.03 + (reduceMotion ? 0 : Math.sin(t * 0.00023) * 0.03);
   camera.rotation.z = 0;
   if (camera.fov !== 74) { camera.fov = 74; camera.updateProjectionMatrix(); }
@@ -6366,6 +6646,7 @@ function reviveEntry(entry) {
   if (entry.isLocal) {
     localDowned = false; localBleed = 0; health = REVIVE_HP;
     invulnTimer = 2; lowHealthWarned = false;
+    ensurePlayerNotEmbedded();   // revive never leaves you inside geometry
     document.getElementById("downed-banner").classList.remove("show");
     refreshMeters();
   }
@@ -6869,10 +7150,7 @@ function hostHandleHello(conn, msg) {
   entry.lastHeard = performance.now();
   entry.lastStateAt = performance.now();
   mp.crew.push(entry);
-  var spawnOff = SPAWN_OFFSETS[Math.min(3, connectedCrew().indexOf(entry))] || SPAWN_OFFSETS[0];
-  entry.pos.set(SPAWN.x + spawnOff[0], 0, SPAWN.z + spawnOff[1]);
-  entry.renderPos.copy(entry.pos);
-  entry.lastPosX = entry.pos.x; entry.lastPosZ = entry.pos.z;
+  placeEntryAtSpawnSlot(entry, connectedCrew().indexOf(entry));
   ensureCrewModel(entry);
   hostSendWelcome(entry, false);
   mpBroadcast({ t: "crew", crew: crewSummary() });
@@ -6886,18 +7164,14 @@ function hostHandleHello(conn, msg) {
 }
 function hostSendWelcome(entry, rejoined) {
   if (mp.state === "shift") {
-    /* Mid-shift join / rejoin: the guest resets to the hall spawn
+    /* Mid-shift join / rejoin: the guest resets to the spawn-room
        slot in the start payload, so put our entry for them on that
        exact spot too. Otherwise the entry sits at a stale spot
        (where they disconnected, or a slot counted differently) and
        the host's view of them is wrong until state packets walk it
        over — banking, monsters and revive range all read the entry. */
     var idx = Math.max(0, connectedCrew().indexOf(entry));
-    var off = SPAWN_OFFSETS[idx] || SPAWN_OFFSETS[0];
-    entry.pos.set(SPAWN.x + off[0], 0, SPAWN.z + off[1]);
-    entry.renderPos.copy(entry.pos);
-    entry.lastPosX = entry.pos.x; entry.lastPosZ = entry.pos.z;
-    entry.lastStateAt = performance.now();
+    placeEntryAtSpawnSlot(entry, idx);
   }
   var cfg = shiftConfigFor(save.day, connectedCrew().length);
   var welcome = {
@@ -7088,14 +7362,7 @@ function hostStartShift() {
       ? (save.upgrades.stun ? 2 : 0)
       : (entry.hasStun ? 2 : 0);
     entry.stunCd = 0;
-    if (!entry.isLocal) {
-      var off = SPAWN_OFFSETS[i] || SPAWN_OFFSETS[0];
-      entry.pos.set(SPAWN.x + off[0], 0, SPAWN.z + off[1]);
-      entry.renderPos.copy(entry.pos);
-      entry.yaw = 0; entry.pitch = 0;
-      entry.lastPosX = entry.pos.x; entry.lastPosZ = entry.pos.z;
-      entry.lastStateAt = performance.now();
-    }
+    if (!entry.isLocal) placeEntryAtSpawnSlot(entry, i);
     ensureCrewModel(entry);
   });
   syncEntryFromGlobals(mp.localEntry);
@@ -7421,6 +7688,9 @@ function hostApplyGuestState(entry, msg) {
     nx = entry.pos.x + dx / dist * maxStep;
     nz = entry.pos.z + dz / dist * maxStep;
   }
+  // never let a clamped/stale packet park the entry inside geometry:
+  // hold the last clear spot until the guest reports a clear one
+  if (collides(nx, nz)) { nx = entry.pos.x; nz = entry.pos.z; }
   entry.pos.x = nx; entry.pos.z = nz;
   entry.yaw = Number(msg.yaw) || 0;
   entry.pitch = Number(msg.pitch) || 0;
@@ -8691,6 +8961,21 @@ window.DeadShiftMP = {
       monster.pos.set(x, 0, z);
       monster.path = []; monster.goal = null;
     },
+    spawnSlots: function () {
+      return SPAWN_SLOTS.map(function (slot, i) {
+        var pos = spawnSlotPos(i);
+        return { i: i, x: pos.x, z: pos.z, clearance: spawnClearance(pos.x, pos.z),
+                 embedded: collides(pos.x, pos.z) };
+      });
+    },
+    spawnRoom: SPAWN_ROOM,
+    inSpawnSafeZone: inSpawnSafeZone,
+    collides: collides,
+    placeAtSpawnSlot: placePlayerAtSpawnSlot,
+    ensureNotEmbedded: ensurePlayerNotEmbedded,
+    findPath: findPath,
+    navPointClear: navPointClear,
+    pad: PAD,
     interact: interact,
     sendPing: sendPing,
     openChat: openChat
