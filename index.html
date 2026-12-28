@@ -711,7 +711,7 @@
       Loot does <b>not</b> glow — if your beam is not on it, you will walk past it. Batteries are blue when lit. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
-    <div class="version-tag" id="version-tag">WAVE 8 · BUILD 1.8.2 · PROTOCOL 3</div>
+    <div class="version-tag" id="version-tag">WAVE 9 · BUILD 1.9.0 · PROTOCOL 3</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -15129,6 +15129,7 @@ var W4 = (function () {
   }
   function changelogHTML() {
     return "<h2>CHANGELOG</h2>" +
+      "<h4>WAVE 9 · BUILD 1.9.0 — MOTION</h4><p>Everything moves like it means it: monsters lean into turns, crouch before they strike and track you with their spines; your hands sag under heavy loot and follow through on throws; teammates kneel to revive; lamps sway, gates grind, landings get letterbox bars. Still pitch dark. Still no glowing loot.</p>" +
       "<h4>WAVE 8 · BUILD 1.8.2 — PITCH</h4><p>Darker still. Ambient light is nearly gone, lamps are rare dim pools, and your flashlight cone is the only real sight you have. Loot still does not glow. Navigate by beam, sound, and the faint extraction beacon. Brightness slider in Settings if you need it.</p>" +
       "<h4>WAVE 8 · BUILD 1.8.1 — DARK SHIFT</h4><p>It is properly dark now. Without your flashlight you see almost nothing; loot no longer glows — sweep the beam, watch for glints, mind the battery. Flares and teammate torches matter. Brightness slider in Settings if you need it.</p>" +
       "<h4>WAVE 8 · BUILD 1.8.0 — OVERHAUL</h4><p>Secret areas and landmarks on every map, smarter/personality monsters, throw/catch loot and two-person cargo, dynamic mission events (cave-ins, blackouts, floods, alarms, locked escape), crew vault two-switch objective, emotes/shove/toss, candidate 1.10 polish cherry-picked and dust-gated.</p>" +
@@ -16578,7 +16579,7 @@ var DeadShiftW6 = (function () {
    hub, never a maze.
    ===================================================================== */
 var W7 = (function () {
-  var VERSION = "WAVE 8 · BUILD 1.8.2 · PROTOCOL 3";
+  var VERSION = "WAVE 9 · BUILD 1.9.0 · PROTOCOL 3";
   function $(id) { return document.getElementById(id); }
   function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
   function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
@@ -23954,7 +23955,7 @@ var DeadShiftDark = (function () {
   });
   apply();
   setInterval(apply, 150);
-  return { apply: apply, version: "WAVE 8 · BUILD 1.8.2 · PROTOCOL 3",
+  return { apply: apply, version: "WAVE 9 · BUILD 1.9.0 · PROTOCOL 3",
     state: function () { return { brightness: settings.brightness,
       hemi: hemiLight.intensity, amb: ambientLight.intensity,
       exposure: renderer.toneMappingExposure,
@@ -23963,6 +23964,2149 @@ var DeadShiftDark = (function () {
       gameState: typeof gameState !== "undefined" ? gameState : null }; } };
 })();
 window.DeadShiftDark = DeadShiftDark;
+
+
+/* ===== WAVE 9 MOTION: w9-monsters.js ===== */
+/* =====================================================================
+   WAVE 9 · MODULE A — MONSTER ANIMATION (visual only, protocol 3)
+   Insert inside the main IIFE before the render loop starts. Closure
+   access assumed (all typeof-guarded): THREE, scene, camera, player,
+   gameState, settings, flashReduceOn, monster, auditor, X.beasts,
+   window.DeadShiftW2.twin, window.DeadShiftW3.surgeon/.static,
+   missionElapsed(). Own RAF loop; dt clamped to 0.05; no allocations
+   in the loop (7 preallocated records, predeclared handlers, try/catch
+   instead of per-frame safe() closures).
+
+   CHANNEL DISCIPLINE — verified against core animateMonster /
+   animateAuditor / animateBeast / animateNewMonster, the W3 50ms
+   interval that drives animateNewMonster, the twin updater (group
+   position/rotation.y only, NO limb animation), and W8's animTick
+   (50ms interval). W9 writes ONLY channels none of them write, so
+   RAF-vs-interval ordering can never fight or jitter:
+
+   Core owns:  leg/arm rotation.x, arm rotation.z (Foreman/Auditor),
+     body.position.y + body.rotation.x (Foreman/Auditor/Hush/Moth),
+     head.rotation.x/z (Foreman/Auditor), hush jaw.rotation.x,
+     moth wings.rotation.z, surgeon/static leg+arm rotation.x,
+     surgeon body.position.y, static body.position.x + head.rotation.z,
+     surgeon/static body.rotation.z, group.position + group.rotation.y
+     (every monster), all eye/emissive channels (never touched here:
+     pitch dark is preserved, silhouette motion only).
+   W8 owns:    Foreman body.rotation.z/position.x, leg rotation.z,
+     head.rotation.y, armL.rotation.y; Auditor armL/armR/head
+     rotation.y, body.rotation.z; Twin body+group rotation.z;
+     Hush jaw.rotation.z, head.rotation.y, ear rotation.x,
+     body.rotation.y; Moth wings rotation.x/y, body rotation.z/y;
+     Surgeon arm rotation.z, head.rotation.y; Static
+     body.position.z, head.rotation.y, arm rotation.z.
+   W6 owns:    group.rotation.x for Foreman/Auditor/Surgeon/Static
+     (windup lean-back / strike snap lerp) — W9 never writes it;
+     Foreman/Auditor pitch reads via weight shift + crouch + head
+     thrust instead, Surgeon/Static via body.rotation.x.
+   W9 owns:    group.rotation.z lean (Twin excepted: W8's), plus
+     group.rotation.x pitch for Hush/Moth only,
+     body.rotation.y spine twist (Hush/Moth excepted),
+     body.position.x/z weight shift (Static: position.y only),
+     body.scale crouch-squash + breathing, head.position offsets
+     (tracking lead / droop / thrust), head.rotation.x where free
+     (Hush/Surgeon/Static/Twin), leg rotation.y (+ rotation.z offsets
+     from build base where free), arm rotation.y where free
+     (Foreman armR, Surgeon/Static both), hush jaw.rotation.y,
+     moth wing-pivot position.y, and the Twin's entire limb/head
+     pose (core never animates the clone; parts found by build
+     position inside the cloned auditor body, cached per group).
+
+   Head tracking therefore rides spine twist + head lateral lead,
+   not head.rotation.y (W8's scan/tap channel) — except the Twin,
+   whose head.rotation.y is free. It still reads as tracking in the
+   flashlight cone: shoulders and skull lead toward the player.
+
+   STATUE RULE: Auditor / Twin / Static while observed — W9 writes
+   NOTHING and advances no phase/amount/quirk state (only position
+   trackers, so unfreezing has no velocity spike). The held pose is
+   whatever was last applied, exactly like core's mid-pose freeze.
+   This holds even while stunned+observed (core shakes limbs then;
+   W9 adds nothing). Note core/W8 still glitch the Static while
+   observed — pre-existing, not added to here.
+
+   FACING QUIRK (flagged, not "fixed"): Surgeon/Static/Twin core yaw
+   is atan2(-dx,-dz) while their models face local +z, so core
+   renders them facing away from their heading. W9 does not flip
+   bodies (that is an integrator call); instead sideSign=-1 for
+   those three makes lean/pitch/weight-shift/tracking correct in
+   WORLD terms relative to their intended heading. If core yaw is
+   ever corrected to atan2(dx,dz), flip their sideSign to +1.
+
+   No speed/gameplay/state writes. reduceMotion: secondary motion
+   x0.4, shake/quirks off, telegraph crouch/lean kept at x0.65 so
+   windup/strike/stun stay readable. flashReduce: no random or
+   stepped motion at all (shake is deterministic sine, lowered).
+   Skips: non-playing (paused = hold pose; menu/hq/won/failed =
+   one neutral reset, then skip), document.hidden, inactive,
+   farther than 60m from the local player.
+   ===================================================================== */
+var W9MON = (function () {
+  var VERSION = "WAVE 9 · MONSTER ANIMATION · PROTOCOL 3";
+  function safe(fn) { try { return fn(); } catch (e) { if (typeof console !== "undefined") console.error(e); } }
+  function safe1(fn, a) { try { return fn(a); } catch (e) { if (typeof console !== "undefined") console.error(e); } }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function wrap(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+  function damp(cur, target, rate, dt) { return cur + (target - cur) * (1 - Math.exp(-rate * dt)); }
+
+  /* Per-monster static config. windupMax/windupUp: Foreman 0.55 down,
+     Auditor 0.35 down, Hush/Moth 0.55 down, Twin 0.35 UP,
+     Surgeon 0.4 UP, Static 0.3 UP (verified in core tick code). */
+  function makeRecord(id, idx, sideSign, statue, windupMax, windupUp) {
+    return {
+      id: id, idx: idx, sideSign: sideSign, statue: statue,
+      windupMax: windupMax, windupUp: windupUp,
+      ent: null, group: null, body: null, head: null,
+      armL: null, armR: null, legL: null, legR: null,
+      jaw: null, wingL: null, wingR: null, legs: null,
+      baseScale: 1, headBX: 0, headBY: 0, headBZ: 0,
+      wingLBY: 0, wingRBY: 0, legLBZ: 0, legRBZ: 0, basesFor: null,
+      twinPartsFor: null,
+      wasActive: false, frozen: false, far: false, dist: 0,
+      prevX: 0, prevZ: 0, prevYaw: 0, hasPrev: false,
+      velX: 0, velZ: 0, speed: 0, entSpeed: 0, prevSpeed: 0,
+      turnRate: 0, accel: 0, phase: idx * 1.7, breathPhase: idx * 2.3,
+      bearing: 0, huntAmt: 0, idleAmt: 1,
+      windupAmt: 0, strikeAmt: 0, stunAmt: 0, retreatAmt: 0,
+      recoilAmt: 0, slumpAmt: 0, crouch: 0,
+      lean: 0, pitch: 0, twist: 0, shiftX: 0, shiftZ: 0,
+      headX: 0, headY: 0, headZ: 0, swingAmp: 0,
+      wasWindup: false, wasStunned: false, lastState: "",
+      quirkAt: 0, quirkUntil: 0, quirkEnv: 0, quirkSeed: idx * 1.31,
+      applied: 0
+    };
+  }
+  var R = [
+    makeRecord("foreman", 0, 1, false, 0.55, false),
+    makeRecord("auditor", 1, 1, true, 0.35, false),
+    makeRecord("twin", 2, -1, true, 0.35, true),
+    makeRecord("hush", 3, 1, false, 0.55, false),
+    makeRecord("moth", 4, 1, false, 0.55, false),
+    makeRecord("surgeon", 5, -1, false, 0.4, true),
+    makeRecord("static", 6, -1, true, 0.3, true)
+  ];
+  var wasPlaying = false, lastTs = 0, ticks = 0, appliedLast = 0;
+  var amp = 1, teleAmp = 1, shakeAmp = 1, flashOn = false, reduceOn = false;
+
+  function resolveEnt(r) {
+    if (r.id === "foreman") return (typeof monster !== "undefined" && monster) ? monster : null;
+    if (r.id === "auditor") return (typeof auditor !== "undefined" && auditor) ? auditor : null;
+    if (r.id === "twin") {
+      var w2 = (typeof window !== "undefined") ? window.DeadShiftW2 : null;
+      return (w2 && w2.twin) ? w2.twin : null;
+    }
+    if (r.id === "surgeon" || r.id === "static") {
+      var w3 = (typeof window !== "undefined") ? window.DeadShiftW3 : null;
+      if (!w3) return null;
+      return r.id === "surgeon" ? (w3.surgeon || null) : (w3.static || null);
+    }
+    if (typeof X !== "undefined" && X && X.beasts) {
+      for (var i = 0; i < X.beasts.length; i++)
+        if (X.beasts[i] && X.beasts[i].kind === r.id) return X.beasts[i];
+    }
+    return null;
+  }
+  function entActive(r, ent) {
+    if (!ent) return false;
+    if (r.id === "foreman") return true;      /* no active flag in core */
+    return !!ent.active;
+  }
+  function entSpeedOf(ent) {
+    var a = (typeof ent.speedCurrent === "number") ? ent.speedCurrent : 0;
+    var b = (typeof ent.speed === "number") ? ent.speed : 0;
+    return a > b ? a : b;
+  }
+  function isHunting(r, ent) {
+    var st = ent.state || "";
+    if (r.id === "foreman") return st === "chase" || st === "investigate";
+    if (r.id === "auditor") return st === "stalk" || st === "search";
+    if (r.id === "twin") return !ent.observed;
+    if (r.id === "hush" || r.id === "moth") return st === "hunt";
+    if (r.id === "surgeon") return r.entSpeed > 2.5 || (ent.windup || 0) > 0;
+    if (r.id === "static") return !ent.observed && r.entSpeed > 0.1;
+    return false;
+  }
+  function isRetreating(r, ent) {
+    var st = ent.state || "";
+    if (st === "retreat" || st === "reposition") return true;
+    if (r.id === "foreman" && ent.backedOff) return true;
+    return false;
+  }
+
+  /* ---- part resolution + build-base capture (cached, no alloc) ---- */
+  function captureBases(r) {
+    if (r.basesFor === r.body) return;
+    r.basesFor = r.body;
+    r.baseScale = r.body ? r.body.scale.y : 1;
+    if (r.head) { r.headBX = r.head.position.x; r.headBY = r.head.position.y; r.headBZ = r.head.position.z; }
+    if (r.wingL) r.wingLBY = r.wingL.position.y;
+    if (r.wingR) r.wingRBY = r.wingR.position.y;
+    if (r.legL) r.legLBZ = r.legL.rotation.z;
+    if (r.legR) r.legRBZ = r.legR.rotation.z;
+  }
+  function resolveParts(r, ent) {
+    r.group = ent.group || null;
+    if (r.id === "foreman" || r.id === "auditor") {
+      var p = ent.parts;
+      if (!p) { r.body = null; return false; }
+      r.body = p.body; r.head = p.head; r.armL = p.armL; r.armR = p.armR;
+      r.legL = p.legL; r.legR = p.legR; r.jaw = null; r.legs = null;
+    } else if (r.id === "hush" || r.id === "moth") {
+      var m = ent.m || ent.parts;
+      if (!m) { r.body = null; return false; }
+      r.body = m.body; r.legs = m.legs || null;
+      r.jaw = m.jaw || null;
+      r.head = (m.jaw && m.jaw.parent) ? m.jaw.parent : null;
+      r.wingL = (m.wings && m.wings[0]) || null;
+      r.wingR = (m.wings && m.wings[1]) || null;
+      r.armL = r.armR = r.legL = r.legR = null;
+    } else if (r.id === "surgeon" || r.id === "static") {
+      var n = ent.m || ent.parts;
+      if (!n) { r.body = null; return false; }
+      r.body = n.body; r.head = n.head; r.armL = n.armL; r.armR = n.armR;
+      r.legL = n.legL; r.legR = n.legR; r.jaw = null; r.legs = null;
+    } else if (r.id === "twin") {
+      if (!r.group || !r.group.children || !r.group.children[0]) { r.body = null; return false; }
+      if (r.twinPartsFor !== r.group) {
+        /* Clone of the auditor build: find pivots by build position,
+           not blind indices, so a build reorder degrades gracefully. */
+        r.twinPartsFor = r.group;
+        r.body = r.group.children[0];
+        r.head = r.armL = r.armR = r.legL = r.legR = null;
+        var kids = r.body.children || [];
+        for (var i = 0; i < kids.length; i++) {
+          var c = kids[i], px = c.position.x, py = c.position.y;
+          if (py > 2.4) r.head = c;
+          else if (py > 2.0 && px < -0.2) r.armL = c;
+          else if (py > 2.0 && px > 0.2) r.armR = c;
+          else if (py > 1.0 && py < 1.8 && px < 0) r.legL = c;
+          else if (py > 1.0 && py < 1.8 && px > 0) r.legR = c;
+        }
+        r.basesFor = null;   /* recapture against the clone */
+      }
+      r.jaw = null; r.legs = null;
+    }
+    if (!r.body) return false;
+    captureBases(r);
+    return true;
+  }
+
+  /* ---- neutral reset of W9 channels only (menu / deactivation) ---- */
+  function neutral(r) {
+    if (r.group && r.id !== "twin") {
+      r.group.rotation.z = 0;
+      if (r.id === "hush" || r.id === "moth") r.group.rotation.x = 0;
+    }
+    if (r.body) {
+      r.body.scale.set(r.baseScale, r.baseScale, r.baseScale);
+      if (r.id !== "hush" && r.id !== "moth") r.body.rotation.y = 0;
+      if (r.id === "surgeon" || r.id === "static" || r.id === "twin") r.body.rotation.x = 0;
+      if (r.id === "static") r.body.position.y = 0;
+      else {
+        if (r.id !== "foreman") r.body.position.x = 0;  /* Foreman x is W8's limp */
+        r.body.position.z = 0;
+      }
+    }
+    if (r.head) r.head.position.set(r.headBX, r.headBY, r.headBZ);
+    if (r.id === "twin") {
+      if (r.head) { r.head.rotation.x = 0; r.head.rotation.y = 0; r.head.rotation.z = 0; }
+      if (r.armL) { r.armL.rotation.x = 0; r.armL.rotation.y = 0; r.armL.rotation.z = 0; }
+      if (r.armR) { r.armR.rotation.x = 0; r.armR.rotation.y = 0; r.armR.rotation.z = 0; }
+      if (r.legL) { r.legL.rotation.x = 0; r.legL.rotation.y = 0; r.legL.rotation.z = 0; }
+      if (r.legR) { r.legR.rotation.x = 0; r.legR.rotation.y = 0; r.legR.rotation.z = 0; }
+    } else {
+      if (r.head && (r.id === "hush" || r.id === "surgeon" || r.id === "static")) r.head.rotation.x = 0;
+      if (r.armR && (r.id === "foreman" || r.id === "surgeon" || r.id === "static")) r.armR.rotation.y = 0;
+      if (r.armL && (r.id === "surgeon" || r.id === "static")) r.armL.rotation.y = 0;
+      if (r.legL) { r.legL.rotation.y = 0; if (r.id === "surgeon" || r.id === "static") r.legL.rotation.z = r.legLBZ; }
+      if (r.legR) { r.legR.rotation.y = 0; if (r.id === "surgeon" || r.id === "static") r.legR.rotation.z = r.legRBZ; }
+      if (r.jaw) r.jaw.rotation.y = 0;
+      if (r.legs) for (var i = 0; i < r.legs.length; i++) r.legs[i].rotation.y = 0;
+      if (r.wingL) r.wingL.position.y = r.wingLBY;
+      if (r.wingR) r.wingR.position.y = r.wingRBY;
+    }
+    r.lean = r.pitch = r.twist = r.shiftX = r.shiftZ = 0;
+    r.headX = r.headY = r.headZ = 0; r.crouch = 0;
+    r.windupAmt = r.strikeAmt = r.stunAmt = r.retreatAmt = 0;
+    r.recoilAmt = r.slumpAmt = r.quirkEnv = 0;
+  }
+
+  /* ---- shared secondary-motion computation ---- */
+  function updateRecord(r, ent, dt, now, px, pz) {
+    var x = ent.pos ? ent.pos.x : px, z = ent.pos ? ent.pos.z : pz;
+    var yaw = (typeof ent.yaw === "number") ? ent.yaw : r.prevYaw;
+    if (!r.hasPrev || !r.wasActive) {
+      r.prevX = x; r.prevZ = z; r.prevYaw = yaw; r.hasPrev = true;
+      r.velX = r.velZ = r.speed = r.prevSpeed = r.turnRate = r.accel = 0;
+    }
+    var dx = x - r.prevX, dz = z - r.prevZ;
+    var jump = Math.hypot(dx, dz);
+    if (jump > 3) {
+      /* Teleport = core retreat-after-strike/stun (Surgeon/Static/Twin).
+         Slump where it lands; never let it read as velocity. */
+      r.slumpAmt = 1; r.velX = r.velZ = 0; r.turnRate = 0;
+    } else if (dt > 0) {
+      r.velX = damp(r.velX, dx / dt, 8, dt);
+      r.velZ = damp(r.velZ, dz / dt, 8, dt);
+      var tr = clamp(wrap(yaw - r.prevYaw) / dt, -4, 4);
+      r.turnRate = damp(r.turnRate, tr, 6, dt);
+    }
+    r.prevX = x; r.prevZ = z; r.prevYaw = yaw;
+    r.prevSpeed = r.speed;
+    r.speed = Math.hypot(r.velX, r.velZ);
+    if (dt > 0) r.accel = damp(r.accel, clamp((r.speed - r.prevSpeed) / dt, -12, 12), 5, dt);
+    r.entSpeed = entSpeedOf(ent);
+    var moveSpeed = r.speed > 0.05 ? r.speed : Math.min(r.entSpeed, 0.05);
+    if (r.speed > 0.15) r.phase += dt * (2.0 + r.speed * 1.6);
+    r.swingAmp = damp(r.swingAmp, r.speed > 0.15 ? Math.min(0.62, 0.28 + r.speed * 0.085) : 0, 7, dt);
+
+    var hunting = isHunting(r, ent) && r.dist < 38;
+    r.huntAmt = damp(r.huntAmt, hunting ? 1 : 0, 3.5, dt);
+    var idle = r.speed < 0.4 && r.entSpeed < 0.4 && !(ent.windup > 0) && !(ent.stunTimer > 0);
+    r.idleAmt = damp(r.idleAmt, idle ? 1 : 0, 3, dt);
+    r.breathPhase += dt * (1.5 + r.huntAmt * 1.9 + (ent.windup > 0 ? 1.2 : 0));
+
+    /* bearing to local player relative to intended facing */
+    var intended = (r.group ? r.group.rotation.y : yaw) + (r.sideSign < 0 ? Math.PI : 0);
+    var desired = Math.atan2(px - x, pz - z);
+    r.bearing = damp(r.bearing, clamp(wrap(desired - intended), -0.85, 0.85), 5, dt);
+
+    /* windup / strike / stun / retreat amounts */
+    var w = ent.windup || 0, wTarget = 0;
+    if (w > 0) wTarget = r.windupUp ? clamp(w / r.windupMax, 0, 1)
+                                     : clamp(1 - w / r.windupMax, 0, 1);
+    var strikeNow = (ent.strikeAnim || 0) > 0;
+    if (r.wasWindup && w <= 0 && !strikeNow) {
+      /* windup ended without strikeAnim: real strike only if core
+         says so (retreat state, or fresh attack cooldown) */
+      if (ent.state === "retreat" || (ent.cooldown || 0) > 3 || (ent.attackCooldown || 0) > 1)
+        r.strikeAmt = 1;
+    }
+    r.wasWindup = w > 0;
+    if (strikeNow) r.strikeAmt = Math.max(r.strikeAmt, clamp(ent.strikeAnim / 0.3, 0, 1));
+    else r.strikeAmt = Math.max(0, r.strikeAmt - dt * 2.4);
+    r.windupAmt = damp(r.windupAmt, wTarget, wTarget > r.windupAmt ? 13 : 16, dt);
+
+    var stunned = (ent.stunTimer || 0) > 0;
+    if (stunned && !r.wasStunned) r.recoilAmt = 1;
+    r.wasStunned = stunned;
+    r.stunAmt = damp(r.stunAmt, stunned ? 1 : 0, stunned ? 10 : 2.2, dt);
+    r.recoilAmt = Math.max(0, r.recoilAmt - dt * 1.8);
+    r.retreatAmt = damp(r.retreatAmt, isRetreating(r, ent) ? 1 : 0, 3, dt);
+    r.slumpAmt = Math.max(0, r.slumpAmt - dt * 0.75);
+    if (r.id === "foreman" && (ent.pauseTimer || 0) > 0)
+      r.slumpAmt = Math.max(r.slumpAmt, clamp(ent.pauseTimer / 0.65, 0, 1) * 0.8);
+
+    /* idle personality quirk scheduling (building on W8's quirks) */
+    if (!r.quirkAt) r.quirkAt = now + 3500 + r.idx * 1700 + Math.random() * 5000;
+    if (now >= r.quirkAt) {
+      if (idle && r.dist < 42 && !reduceOn) {
+        r.quirkUntil = now + 900 + Math.random() * 700;
+        r.quirkAt = now + 7000 + Math.random() * 8000;
+      } else r.quirkAt = now + 1800;
+    }
+    if (now < r.quirkUntil) {
+      var qdur = 1300, qt = 1 - (r.quirkUntil - now) / qdur;
+      r.quirkEnv = Math.pow(Math.sin(Math.PI * clamp(qt, 0, 1)), 2);
+    } else r.quirkEnv = 0;
+
+    /* shared targets */
+    var spdF = clamp(r.speed / 3.5, 0, 1);
+    var sway = Math.sin(r.phase) * 0.022 * spdF;
+    r.lean = damp(r.lean,
+      clamp(-r.sideSign * r.turnRate * 0.06, -0.15, 0.15) * (0.35 + 0.65 * spdF) * amp
+      + sway * amp
+      + r.stunAmt * 0.05 * Math.sin(now * 0.011 + r.quirkSeed) * shakeAmp
+      + r.retreatAmt * 0.045, 7, dt);
+    r.pitch = damp(r.pitch,
+      r.sideSign * (spdF * 0.045 + clamp(r.accel * 0.012, -0.05, 0.06)
+        - r.windupAmt * 0.075 + r.strikeAmt * 0.11
+        + r.stunAmt * 0.07 + r.slumpAmt * 0.06 + r.retreatAmt * 0.03) * teleAmp
+      + r.recoilAmt * -r.sideSign * 0.05 * teleAmp, 9, dt);
+    r.twist = damp(r.twist,
+      r.sideSign * r.bearing * 0.42 * r.huntAmt * amp
+      + Math.sin(now * 0.00045 + r.quirkSeed) * 0.07 * r.idleAmt * amp, 5, dt);
+    r.shiftZ = damp(r.shiftZ,
+      r.sideSign * (-r.windupAmt * 0.14 + r.strikeAmt * 0.18
+        - clamp(r.accel * 0.02, -0.06, 0.08) - r.slumpAmt * 0.05) * teleAmp, 9, dt);
+    r.shiftX = damp(r.shiftX,
+      r.sideSign * Math.sin(r.bearing) * 0.05 * r.huntAmt * amp
+      + Math.sin(r.phase) * 0.02 * spdF * amp
+      + r.recoilAmt * 0.05 * Math.sin(now * 0.03 + r.quirkSeed) * shakeAmp, 8, dt);
+    r.crouch = clamp(r.windupAmt * 0.10 + r.stunAmt * 0.07 + r.slumpAmt * 0.06
+      + r.retreatAmt * 0.035 - r.strikeAmt * 0.035, -0.04, 0.16) * teleAmp;
+    r.headX = damp(r.headX, r.sideSign * Math.sin(r.bearing) * 0.075 * r.huntAmt * amp, 6, dt);
+    r.headY = damp(r.headY,
+      (-r.stunAmt * 0.09 - r.slumpAmt * 0.07 - r.retreatAmt * 0.03
+       + r.windupAmt * 0.035 - r.strikeAmt * 0.02) * teleAmp, 8, dt);
+    r.headZ = damp(r.headZ,
+      r.sideSign * (-r.windupAmt * 0.07 + r.strikeAmt * 0.11 - r.recoilAmt * 0.06) * teleAmp, 9, dt);
+  }
+  function breathOf(r) {
+    return Math.sin(r.breathPhase) * (0.006 + r.idleAmt * 0.009 + r.huntAmt * 0.006) * amp;
+  }
+  function applyScale(r, extraY) {
+    var br = breathOf(r);
+    var sy = r.baseScale * (1 - r.crouch + (extraY || 0));
+    var sxz = r.baseScale * (1 + r.crouch * 0.45 + br);
+    r.body.scale.set(sxz, sy, sxz);
+  }
+  function applyHead(r, extraY, extraZ) {
+    if (!r.head) return;
+    r.head.position.set(r.headBX + r.headX, r.headBY + r.headY + (extraY || 0),
+                        r.headBZ + r.headZ + (extraZ || 0));
+  }
+  function shakeOf(r, now, freq, mag) {
+    return Math.sin(now * freq + r.quirkSeed * 3.1) * mag * shakeAmp
+         + Math.sin(now * freq * 1.73 + r.quirkSeed) * mag * 0.55 * shakeAmp;
+  }
+
+  /* ---- per-monster appliers (W9 channels only; see header) ---- */
+  function applyForeman(r, ent, dt, now) {
+    /* group lean/pitch, spine twist, weight shift, squash/breath,
+       head lead/droop, pickaxe-arm twist, foot splay. W8 keeps the
+       limp roll + head scan; this layers turn/accel/attack on top. */
+    r.group.rotation.z = r.lean;
+    /* group.rotation.x is W6's windup/strike pitch; body.position.x
+       is W8's limp sway. Pitch here = shift + crouch + head thrust. */
+    r.body.rotation.y = r.twist + r.quirkEnv * 0.1 * amp;
+    r.body.position.z = r.shiftZ * 1.35 + r.quirkEnv * 0.05 * amp;
+    applyScale(r, 0);
+    applyHead(r, -r.quirkEnv * 0.04 * amp, 0);
+    if (r.armR) r.armR.rotation.y =
+      (-r.windupAmt * 0.55 + r.strikeAmt * 0.7 + r.quirkEnv * 0.35) * teleAmp
+      + Math.sin(r.phase) * 0.05 * amp;                       /* pickaxe heft/sweep */
+    var splay = (clamp(r.turnRate * 0.08, -0.18, 0.18) + r.stunAmt * 0.22) * amp;
+    if (r.legL) r.legL.rotation.y = splay;
+    if (r.legR) r.legR.rotation.y = -splay * 0.7;
+  }
+  function applyAuditor(r, ent, dt, now) {
+    /* Unobserved only (statue hold happens before this). Clipboard
+       flutter/pen tap stay W8's; W9 adds loom lean, spine tracking,
+       windup crouch, strike lunge, retreat slump. */
+    r.group.rotation.z = r.lean * 0.8;
+    /* loom pitch: group.rotation.x is W6's; use shift + crouch */
+    r.body.rotation.y = r.twist + r.quirkEnv * Math.sin(now * 0.0016) * 0.22 * amp;
+    r.body.position.x = r.shiftX;
+    r.body.position.z = r.shiftZ * 1.3;
+    applyScale(r, r.retreatAmt * -0.02);
+    applyHead(r, -r.quirkEnv * 0.03 * amp, 0);
+    var splay = (clamp(r.turnRate * 0.06, -0.14, 0.14) + r.stunAmt * 0.18) * amp;
+    if (r.legL) r.legL.rotation.y = splay;
+    if (r.legR) r.legR.rotation.y = -splay;
+  }
+  function applyTwin(r, ent, dt, now) {
+    /* Full pose: core never animates the clone. Mirrored head tilt
+       (-0.14 vs Auditor's +0.16) so the pair reads as wrong twins.
+       Observed = held statue (handled before this). */
+    var s = Math.sin(r.phase) * r.swingAmp;
+    var stunned = r.stunAmt;
+    if (r.legL) { r.legL.rotation.x = s * (1 - stunned); r.legL.rotation.y = r.lean * 0.6; r.legL.rotation.z = 0.03 + stunned * 0.12 * amp; }
+    if (r.legR) { r.legR.rotation.x = -s * (1 - stunned); r.legR.rotation.y = -r.lean * 0.6; r.legR.rotation.z = -0.03 - stunned * 0.12 * amp; }
+    if (r.armL) {
+      r.armL.rotation.x = (-0.92 + Math.sin(r.phase) * 0.06) * (1 - stunned)
+        + stunned * (0.25 + shakeOf(r, now, 0.02, 0.12));
+      r.armL.rotation.y = Math.sin(now * 0.011 + 2.0) * 0.06 * amp * (1 - stunned);
+      r.armL.rotation.z = 0.18 + r.windupAmt * 0.1 * teleAmp;
+    }
+    if (r.armR) {
+      var swing = -s * 0.7;
+      var raised = -2.5 * r.windupAmt + swing * (1 - r.windupAmt);
+      var struck = 0.85 * r.strikeAmt + raised * (1 - r.strikeAmt);
+      r.armR.rotation.x = struck * (1 - stunned)
+        + stunned * (0.3 + shakeOf(r, now, 0.018, 0.14));
+      r.armR.rotation.y = (-r.windupAmt * 0.4 + r.strikeAmt * 0.5) * teleAmp;
+      r.armR.rotation.z = -0.12 - r.windupAmt * 0.15 * teleAmp;
+    }
+    r.body.rotation.y = r.twist;
+    r.body.rotation.x = r.pitch;
+    r.body.position.x = r.shiftX;
+    r.body.position.z = r.shiftZ;
+    applyScale(r, r.slumpAmt * -0.03);
+    if (r.head) {
+      r.head.rotation.y = r.sideSign * r.bearing * 0.65 * r.huntAmt * amp
+        + Math.sin(now * 0.0006 + 2.1) * 0.16 * r.idleAmt * amp;
+      r.head.rotation.z = -0.14 - r.stunAmt * 0.2 * teleAmp
+        + shakeOf(r, now, 0.016, 0.1) * r.stunAmt;
+      r.head.rotation.x = 0.12 + r.stunAmt * 0.32 * teleAmp + r.slumpAmt * 0.2 * teleAmp
+        - r.windupAmt * 0.1 * teleAmp;
+    }
+    applyHead(r, 0, 0);
+  }
+  function applyHush(r, ent, dt, now) {
+    /* Quadruped: group pitch/roll seesaw, body weight shift + squash,
+       head sniff/tracking/droop (head.rotation.x + position; W8 keeps
+       head yaw/ears, core keeps jaw pitch), jaw side-slack, leg brace. */
+    r.group.rotation.z = r.lean * 1.2;
+    r.group.rotation.x = r.pitch * 1.3
+      + r.quirkEnv * Math.sin(now * 0.006) * 0.05 * amp;      /* sniff rock */
+    r.body.position.x = r.shiftX * 1.4;
+    r.body.position.z = r.shiftZ * 1.2;
+    applyScale(r, r.windupAmt * 0.03);
+    var sniff = r.quirkEnv * Math.sin(now * 0.009) * 0.045 * amp;
+    applyHead(r, sniff, r.quirkEnv * 0.06 * amp);
+    if (r.head) r.head.rotation.x =
+      (-r.windupAmt * 0.28 + r.strikeAmt * 0.38 + r.stunAmt * 0.34
+       + r.slumpAmt * 0.18) * teleAmp
+      + Math.sin(r.breathPhase * 0.5) * 0.05 * r.idleAmt * amp
+      + shakeOf(r, now, 0.02, 0.08) * r.stunAmt;
+    if (r.jaw) r.jaw.rotation.y =
+      (Math.sin(now * 0.017) * 0.05 * r.huntAmt + r.stunAmt * 0.16) * amp;
+    if (r.legs) {
+      var brace = (r.windupAmt * 0.16 + r.stunAmt * 0.2) * teleAmp;
+      for (var i = 0; i < r.legs.length; i++) {
+        var side = (i % 2 === 0) ? 1 : -1;
+        r.legs[i].rotation.y = side * brace + clamp(r.turnRate * 0.05, -0.12, 0.12) * amp;
+      }
+    }
+  }
+  function applyMoth(r, ent, dt, now) {
+    /* Bank + dive pitch on the group, figure-eight hover shift,
+       wingbeat-synced scale pulse, wing-pivot lag. Core keeps flap
+       (wings.z) and hover height; W8 keeps wing twist + body roll. */
+    var hunt = r.huntAmt;
+    r.group.rotation.z = r.lean * 1.6
+      + r.sideSign * Math.sin(r.bearing) * 0.14 * hunt * amp
+      + r.stunAmt * 0.22 * teleAmp;                           /* stun roll */
+    r.group.rotation.x = r.pitch * 0.9
+      - r.retreatAmt * 0.06 * teleAmp;                        /* climb away */
+    var fig8 = r.idleAmt * amp;
+    r.body.position.x = r.shiftX * 2.0 + Math.sin(now * 0.0019) * 0.09 * fig8;
+    r.body.position.z = r.shiftZ * 1.3 + Math.sin(now * 0.0038) * 0.05 * fig8;
+    var flapRate = hunt > 0.5 ? 0.028 : 0.016;                /* matches core flap */
+    var pulse = Math.sin(now * flapRate) * 0.018 * amp;
+    applyScale(r, pulse + r.retreatAmt * 0.03);
+    var lag = Math.sin(now * flapRate - 0.9) * 0.05 * amp * (1 - r.stunAmt);
+    if (r.wingL) r.wingL.position.y = r.wingLBY + lag + r.quirkEnv * 0.06 * amp;
+    if (r.wingR) r.wingR.position.y = r.wingRBY + lag - r.quirkEnv * 0.06 * amp;
+  }
+  function applySurgeon(r, ent, dt, now) {
+    /* Spine pitch/twist, weight shift, squash/breath, head droop,
+       scalpel wrist roll (armR.y; W8 keeps the z tap), leg brace. */
+    r.group.rotation.z = r.lean;
+    r.body.rotation.x = r.pitch * 1.2;
+    r.body.rotation.y = r.twist + r.quirkEnv * 0.14 * amp;
+    r.body.position.x = r.shiftX;
+    r.body.position.z = r.shiftZ;
+    applyScale(r, 0);
+    applyHead(r, -r.quirkEnv * 0.035 * amp, 0);
+    if (r.head) r.head.rotation.x =
+      (r.stunAmt * 0.36 + r.slumpAmt * 0.24 - r.windupAmt * 0.12
+       + r.strikeAmt * 0.2) * teleAmp
+      + Math.sin(r.breathPhase) * 0.03 * r.idleAmt * amp
+      + shakeOf(r, now, 0.019, 0.07) * r.stunAmt;
+    if (r.armR) r.armR.rotation.y =
+      (-r.windupAmt * 0.55 + r.strikeAmt * 0.65) * teleAmp
+      + Math.pow(Math.max(0, Math.sin(now * 0.007)), 6) * 0.18 * r.idleAmt * amp;
+    if (r.armL) r.armL.rotation.y =
+      (r.windupAmt * 0.3 - r.strikeAmt * 0.4) * teleAmp
+      + Math.sin(r.phase) * 0.06 * amp;
+    var brace = (r.windupAmt * 0.14 + r.stunAmt * 0.2) * teleAmp;
+    if (r.legL) { r.legL.rotation.y = brace; r.legL.rotation.z = r.legLBZ + brace * 0.6; }
+    if (r.legR) { r.legR.rotation.y = -brace; r.legR.rotation.z = r.legRBZ - brace * 0.6; }
+  }
+  function applyStatic(r, ent, dt, now) {
+    /* Unobserved only. Body pitch/twist, hover bob (position.y is the
+       one free axis), head nod/droop, arm reach twist, leg brace.
+       Quirk twist is stepped ONLY when flash/reduce allow; otherwise
+       smooth. No random per-frame offsets — that strobe is core/W8's,
+       and flashReduce must not gain new sources here. */
+    r.group.rotation.z = r.lean * 0.9;
+    r.body.rotation.x = r.pitch * 1.1;
+    var quirkTwist = r.quirkEnv * 0.3 * amp;
+    if (!flashOn && !reduceOn && r.quirkEnv > 0)
+      quirkTwist = Math.round(quirkTwist / 0.1) * 0.1;        /* discrete steps */
+    r.body.rotation.y = r.twist + quirkTwist;
+    r.body.position.y = Math.sin(now * 0.0021) * 0.035 * r.idleAmt * amp
+      - r.crouch * 0.35 + r.strikeAmt * 0.05 * teleAmp;
+    applyScale(r, r.slumpAmt * -0.02);
+    applyHead(r, 0, 0);
+    if (r.head) r.head.rotation.x =
+      (r.stunAmt * 0.34 + r.slumpAmt * 0.22 - r.windupAmt * 0.14
+       + r.strikeAmt * 0.22) * teleAmp
+      + Math.sin(now * 0.0013) * 0.04 * r.idleAmt * amp;
+    if (r.armL) r.armL.rotation.y = (r.windupAmt * 0.45 - r.strikeAmt * 0.55) * teleAmp;
+    if (r.armR) r.armR.rotation.y = (-r.windupAmt * 0.45 + r.strikeAmt * 0.55) * teleAmp;
+    var brace = (r.windupAmt * 0.12 + r.stunAmt * 0.18) * teleAmp;
+    if (r.legL) { r.legL.rotation.y = brace; r.legL.rotation.z = r.legLBZ + brace * 0.5; }
+    if (r.legR) { r.legR.rotation.y = -brace; r.legR.rotation.z = r.legRBZ - brace * 0.5; }
+  }
+  var APPLIERS = {
+    foreman: applyForeman, auditor: applyAuditor, twin: applyTwin,
+    hush: applyHush, moth: applyMoth, surgeon: applySurgeon, static: applyStatic
+  };
+
+  function tickOne(r, dt, now, px, pz, force) {
+    var ent = resolveEnt(r);
+    r.ent = ent;
+    if (!entActive(r, ent)) {
+      if (r.wasActive) { safe1(neutral, r); r.wasActive = false; r.hasPrev = false; }
+      r.frozen = false; r.far = false;
+      return 0;
+    }
+    var ex = ent.pos ? ent.pos.x : px, ez = ent.pos ? ent.pos.z : pz;
+    r.dist = Math.hypot(ex - px, ez - pz);
+    if (r.dist > 60 && !force) {
+      r.far = true;
+      r.prevX = ex; r.prevZ = ez;                     /* no spike on return */
+      if (typeof ent.yaw === "number") r.prevYaw = ent.yaw;
+      r.hasPrev = true;
+      return 0;
+    }
+    r.far = false;
+    if (r.statue && ent.observed) {
+      /* STATUE: write nothing, advance nothing. Trackers only. */
+      r.frozen = true;
+      r.prevX = ex; r.prevZ = ez;
+      if (typeof ent.yaw === "number") r.prevYaw = ent.yaw;
+      r.hasPrev = true;
+      if (r.quirkAt && r.quirkAt < now + 2500) r.quirkAt = now + 2500;
+      r.quirkUntil = 0; r.quirkEnv = 0;
+      r.wasActive = true;
+      return 0;
+    }
+    r.frozen = false;
+    if (!resolveParts(r, ent)) return 0;
+    updateRecord(r, ent, dt, now, px, pz);
+    APPLIERS[r.id](r, ent, dt, now);
+    r.wasActive = true;
+    r.applied++;
+    return 1;
+  }
+
+  function tick(dt, now, force) {
+    dt = clamp((typeof dt === "number" && isFinite(dt)) ? dt : 0.016, 0, 0.05);
+    now = (typeof now === "number" && isFinite(now)) ? now
+      : ((typeof performance !== "undefined" && performance.now) ? performance.now() : 0);
+    if (!force && typeof document !== "undefined" && document.hidden) return 0;
+    var gs = (typeof gameState !== "undefined") ? gameState : "playing";
+    if (gs !== "playing" && !force) {
+      if (gs !== "paused" && wasPlaying) {
+        for (var i = 0; i < R.length; i++) if (R[i].wasActive) safe1(neutral, R[i]);
+        wasPlaying = false;
+      }
+      appliedLast = 0;
+      return 0;                                       /* paused: hold pose */
+    }
+    wasPlaying = true;
+    ticks++;
+    reduceOn = !!(((typeof settings !== "undefined" && settings) && settings.reduceMotion)
+      || (typeof reduceMotion !== "undefined" && reduceMotion));
+    flashOn = (typeof flashReduceOn !== "undefined") && !!flashReduceOn;
+    amp = reduceOn ? 0.4 : 1;
+    teleAmp = reduceOn ? 0.65 : 1;
+    shakeAmp = reduceOn ? 0 : (flashOn ? 0.45 : 1);
+    var px = 0, pz = 0;
+    if (typeof player !== "undefined" && player && player.pos) {
+      px = player.pos.x; pz = player.pos.z;
+    }
+    var n = 0;
+    for (var j = 0; j < R.length; j++) {
+      var r = R[j];
+      try { n += tickOne(r, dt, now, px, pz, force); }
+      catch (e) { if (typeof console !== "undefined") console.error(e); }
+    }
+    appliedLast = n;
+    return n;
+  }
+
+  function frame(ts) {
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(frame);
+    var dt = lastTs ? (ts - lastTs) / 1000 : 0.016;
+    lastTs = ts;
+    safe(function () { tick(dt, ts, false); });
+  }
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(frame);
+
+  function state() {
+    var out = {
+      version: VERSION, ticks: ticks, appliedLast: appliedLast,
+      reduceMotion: reduceOn, flashReduce: flashOn, amp: amp, monsters: {}
+    };
+    for (var i = 0; i < R.length; i++) {
+      var r = R[i], ent = r.ent;
+      out.monsters[r.id] = {
+        active: r.wasActive, frozen: r.frozen, far: r.far,
+        dist: +r.dist.toFixed(1),
+        state: ent ? (ent.state || null) : null,
+        observed: ent ? !!ent.observed : false,
+        speed: +r.speed.toFixed(2), turnRate: +r.turnRate.toFixed(2),
+        hunt: +r.huntAmt.toFixed(2), idle: +r.idleAmt.toFixed(2),
+        windup: +r.windupAmt.toFixed(2), strike: +r.strikeAmt.toFixed(2),
+        stun: +r.stunAmt.toFixed(2), retreat: +r.retreatAmt.toFixed(2),
+        slump: +r.slumpAmt.toFixed(2), quirk: +r.quirkEnv.toFixed(2),
+        lean: +r.lean.toFixed(3), pitch: +r.pitch.toFixed(3),
+        twist: +r.twist.toFixed(3), crouch: +r.crouch.toFixed(3),
+        bearing: +r.bearing.toFixed(2), applied: r.applied,
+        parts: !!(r.body)
+      };
+    }
+    return out;
+  }
+  function reset() {
+    for (var i = 0; i < R.length; i++) {
+      safe1(neutral, R[i]);
+      R[i].hasPrev = false; R[i].wasActive = false;
+      R[i].velX = R[i].velZ = R[i].speed = R[i].turnRate = R[i].accel = 0;
+      R[i].quirkAt = 0; R[i].quirkUntil = 0;
+    }
+    wasPlaying = false;
+  }
+
+  var api = {
+    version: VERSION, state: state,
+    _test: {
+      tick: function (dt, now, force) { return tick(dt, now, force); },
+      reset: reset, state: state,
+      channels: {
+        foreman: "group.z, body.y-rot, body.pos.z, body.scale, head.pos, armR.y, leg.y",
+        auditor: "group.z, body.y-rot, body.pos.x/z, body.scale, head.pos, leg.y (held while observed)",
+        twin: "full limb/head pose on clone, body.x/y-rot, body.pos.x/z, body.scale, head.pos (held while observed)",
+        hush: "group.x/z, body.pos.x/z, body.scale, head.pos+x-rot, jaw.y, legs.y",
+        moth: "group.x/z, body.pos.x/z, body.scale, wing pivot pos.y",
+        surgeon: "group.z, body.x/y-rot, body.pos.x/z, body.scale, head.pos+x-rot, arm.y, leg.y/z",
+        static: "group.z, body.x/y-rot, body.pos.y, body.scale, head.pos+x-rot, arm.y, leg.y/z (held while observed)"
+      }
+    }
+  };
+  if (typeof window !== "undefined") window.DeadShiftW9MON = api;
+  return api;
+})();
+
+
+/* ===== WAVE 9 MOTION: w9-player.js ===== */
+/* =====================================================================
+   DEAD SHIFT · WAVE 9 · MODULE B — PLAYER FP + TEAMMATE ANIMATION
+   Insert inside the main IIFE, before the render-loop start
+   (the requestAnimationFrame(animate) at the end of the file).
+   Visual only: movement tuning is LOCKED. This module never writes
+   player.pos / yaw / pitch, never touches protocol, loot or lighting
+   (pitch darkness preserved — no lights, no emissive, no fog changes).
+
+   ORDERING (important): animate() re-registers its RAF at the top of
+   its callback and renders inside itself, so a module RAF registered
+   BEFORE animate's first registration would run pre-frame and every
+   camera/arm write would be overwritten before the render. We defer
+   our first registration with setTimeout(0): animate's initial RAF is
+   registered synchronously later in the same task, ours lands after
+   it in the queue, and because animate re-registers early while we
+   re-register late, we stay POST-animate every frame. Camera offsets
+   additionally use match-restore (below), so even if integration
+   order changes, offsets can never accumulate or ratchet.
+
+   CHANNELS OWNED HERE (post-adjust, untouched by core/W6/W8):
+     FP     gloveGroup.children[0|1] position/rotation (per-hand groups;
+            core sets them once in viewHands(), GFX/W8 only move the
+            gloveGroup itself), gloveGroup.rotation.y (W8MP owns x/z),
+            flashlight.target.position (beam lag; W1/W6 own
+            flashlight.position.x/y).
+     CAMERA additive deltas on position.y / rotation.x / rotation.z
+            with match-restore; core rewrites all three absolutely
+            each updatePlayer step, so deltas return to zero by
+            construction and are only applied while gameState==="playing"
+            and not spectating.
+     CREW   model.head.rotation.y (core owns head.x, W8MP head.z),
+            model.body.rotation.z, model.legL/legR.rotation.z,
+            model.armL.rotation.z (only when NOT heavy/cargo — W8PHYS
+            owns both arm z in its two-hand/drag pose; armR.z is
+            W6/W8MP territory and is never written here),
+            model.armL/armR.rotation.y (twist; swings the carry visual),
+            model.group.position.y (kneel only; core writes group x/z
+            and rotation.y, ship code zeroes group.y outside shifts).
+   Everything else (arm/leg rotation.x, body x/y, gloveGroup x/y,
+   carried-visual transform, bob, w1Dip, FOV) stays with its owner;
+   we sync to player.bobPhase instead of fighting it.
+
+   OBSERVED STATE (no input listeners, no wraps):
+     carrying / backpackItem / carryingHeavy(), playerSprinting /
+     playerMoving / playerCrouching, localDowned / localDead, health,
+     knockX/knockZ, player.grounded/velY (landing), reviveHoldId,
+     entry.reviveHoldId / speedShown / walkPhase / carryingId,
+     window.DeadShiftW8PHYS._test.charge + chargeAmount() (throw),
+     window.DeadShiftW8MP._test.S().emotes + .projectiles
+     (emote / shoved / scrap toss). All guarded; absent hooks simply
+     disable that gesture.
+   reduceMotion (closure var, mirrors settings.reduceMotion): camera
+   and FP amplitudes go to 0, teammate pose polish to 0.25x (kneel /
+   head-look readability only). flashReduceOn: nothing here flashes.
+   Own RAF, dt clamped, no allocations in the tick loop (crew iterated
+   via mp.crew directly — connectedCrew() would allocate per frame).
+   ===================================================================== */
+var W9PLAYER = (function () {
+  "use strict";
+  var VERSION = "WAVE 9 · PLAYER · BUILD 1.9.0-B";
+
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function wrapPi(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+  function damp(cur, target, rate, dt) { return cur + (target - cur) * Math.min(1, dt * rate); }
+  function safe(fn) { try { return fn(); } catch (e) { return undefined; } }
+  function fin(v, d) { return (typeof v === "number" && isFinite(v)) ? v : d; }
+
+  /* ---------------- module state (preallocated) ---------------- */
+  var S = {
+    t: 0, amp: 1, crewAmp: 1, playing: false,
+    /* look lag */
+    prevYaw: 0, prevPitch: 0, lookYawVel: 0, lookPitchVel: 0, lagX: 0, lagY: 0, lookInit: false,
+    /* springs / impulses: value + velocity */
+    dip: 0, dipVel: 0,          // landing (camera + hands)
+    flinch: 0, flinchVel: 0,    // damage roll
+    follow: 0, followVel: 0,    // throw follow-through (hands fwd)
+    push: 0, pushVel: 0,        // shove push (hands fwd)
+    swayX: 0, swayXVel: 0,      // carry-weight lateral sway (lagged)
+    swayY: 0, swayYVel: 0,      // carry-weight vertical sag/bounce
+    sprintLean: 0, crawlPhase: 0, crawlAmt: 0, stepRoll: 0,
+    /* observed-transition bookkeeping */
+    prevHealth: -1, prevGrounded: true, minVelY: 0, prevCarryingId: null,
+    chargeWas: false, chargePeak: 0, prevProj: 0, prevLocalEmote: "",
+    emoteKind: "", emoteT: 0, shoveSeenAt: -9,
+    /* camera match-restore */
+    camApplied: false, camY: 0, camRoll: 0, camPitch: 0,
+    camWrittenY: 0, camWrittenRoll: 0, camWrittenPitch: 0,
+    /* FP hand bases (captured per child identity; viewHands rebuilds) */
+    handL: null, handR: null,
+    baseL: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 },
+    baseR: { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0 },
+    lastL: { x: 0, y: 0, z: 0 }, lastR: { x: 0, y: 0, z: 0 },
+    /* flashlight target base */
+    flashBaseX: 0, flashBaseY: -0.04, flashBaseZ: -6, flashInit: false,
+    crewSeen: 0, kneeling: 0, lastDt: 0
+  };
+
+  function reduced() {
+    if (typeof reduceMotion !== "undefined" && reduceMotion) return true;
+    return !!(typeof settings !== "undefined" && settings && settings.reduceMotion);
+  }
+  function localId() {
+    if (typeof mp === "undefined" || !mp) return "solo";
+    return mp.myId || (mp.localEntry && mp.localEntry.id) || "solo";
+  }
+  function w8mpState() {
+    var m = (typeof window !== "undefined") ? window.DeadShiftW8MP : null;
+    if (m && m._test && typeof m._test.S === "function") return safe(function () { return m._test.S(); }) || null;
+    return null;
+  }
+  function w8phys() {
+    return (typeof window !== "undefined" && window.DeadShiftW8PHYS) || null;
+  }
+
+  /* ---------------- observed transitions -> impulses ---------------- */
+  function observe(dt) {
+    var now = S.t;
+    /* landing: grounded edge, scaled by fall speed (w1Dip already
+       dips the camera; ours is a smaller spring + the hands) */
+    var grounded = (typeof player !== "undefined" && player) ? !!player.grounded : true;
+    var velY = (typeof player !== "undefined" && player) ? fin(player.velY, 0) : 0;
+    if (!grounded) S.minVelY = Math.min(S.minVelY, velY);
+    if (grounded && !S.prevGrounded) {
+      var impact = clamp(-S.minVelY / 5.5, 0.25, 1.15);
+      S.dipVel += 1.5 * impact * S.amp;
+      S.minVelY = 0;
+    }
+    S.prevGrounded = grounded;
+
+    /* damage flinch: health drop, roll away from knockback side */
+    var hp = (typeof health !== "undefined") ? fin(health, -1) : -1;
+    if (hp >= 0 && S.prevHealth >= 0 && hp < S.prevHealth - 0.5 && S.playing) {
+      var dmg = clamp((S.prevHealth - hp) / 34, 0.3, 1.2);
+      var side = 1;
+      if (typeof knockX !== "undefined" && typeof player !== "undefined" && player) {
+        var lat = knockX * Math.cos(player.yaw) - knockZ * Math.sin(player.yaw);
+        if (Math.abs(lat) > 0.05) side = lat > 0 ? 1 : -1;
+      }
+      S.flinchVel += side * 2.6 * dmg * S.amp;
+      S.dipVel += 0.55 * dmg * S.amp;
+    }
+    if (hp >= 0) S.prevHealth = hp;
+
+    /* throw charge / release (W8PHYS): windup read live in fpHands;
+       release edge -> follow-through, bigger if the item actually left */
+    var phys = w8phys();
+    var charge = (phys && phys._test && phys._test.charge) || null;
+    var chargeAmt = 0;
+    if (charge && charge.active && typeof phys._test.chargeAmount === "function")
+      chargeAmt = clamp(fin(safe(function () { return phys._test.chargeAmount(); }), 0), 0, 1);
+    if (charge && charge.active) S.chargePeak = Math.max(S.chargePeak, chargeAmt);
+    var carryId = (typeof carrying !== "undefined" && carrying) ? carrying.id : null;
+    if (S.chargeWas && !(charge && charge.active)) {
+      var thrown = carryId === null || carryId !== S.prevCarryingId;
+      S.followVel += (thrown ? 3.4 + 3.2 * S.chargePeak : 1.1) * S.amp;
+      S.chargePeak = 0;
+    }
+    S.chargeWas = !!(charge && charge.active);
+    S.chargeAmt = chargeAmt;
+    S.prevCarryingId = carryId;
+
+    /* emotes / shoved / scrap toss (W8MP state, direct read) */
+    var st = w8mpState();
+    S.emoteKind = ""; S.emoteT = 0;
+    if (st) {
+      var emotes = st.emotes || null;
+      var mine = emotes ? emotes[localId()] : null;
+      var wallNow = (typeof performance !== "undefined") ? performance.now() : 0;
+      if (mine && mine.until > wallNow) {
+        S.emoteKind = mine.kind || "";
+        S.emoteT = clamp(1 - (mine.until - wallNow) / 1700, 0, 1);
+        if (S.emoteKind === "shoved" && S.prevLocalEmote !== "shoved")
+          S.flinchVel += (Math.random() < 0.5 ? -1 : 1) * 2.0 * S.amp;
+      }
+      S.prevLocalEmote = S.emoteKind;
+      /* scrap toss: projectile count rising with empty hands = flick */
+      var proj = (st.projectiles && st.projectiles.length) || 0;
+      if (proj > S.prevProj && S.playing && carryId === null && !S.chargeWas)
+        S.followVel += 2.2 * S.amp;
+      S.prevProj = proj;
+      /* shove giver inference: a nearby teammate just gained "shoved"
+         (the victim is the only side W8MP records). Per-entry edge
+         detection happens in crewTick; it sets S.shoveSeenAt. */
+      if (now - S.shoveSeenAt < 0.05 && S.playing) S.pushVel += 4.2 * S.amp;
+    }
+  }
+
+  /* ---------------- springs ---------------- */
+  function stepSprings(dt) {
+    S.dipVel += (-S.dip * 120 - S.dipVel * 13) * dt; S.dip = clamp(S.dip + S.dipVel * dt, -0.03, 0.09);
+    S.flinchVel += (-S.flinch * 90 - S.flinchVel * 10) * dt; S.flinch = clamp(S.flinch + S.flinchVel * dt, -0.09, 0.09);
+    S.followVel += (-S.follow * 70 - S.followVel * 9) * dt; S.follow = clamp(S.follow + S.followVel * dt, -0.05, 0.16);
+    S.pushVel += (-S.push * 110 - S.pushVel * 12) * dt; S.push = clamp(S.push + S.pushVel * dt, -0.03, 0.13);
+    if (S.amp === 0) { S.dip = S.flinch = S.follow = S.push = 0; S.dipVel = S.flinchVel = S.followVel = S.pushVel = 0; }
+  }
+
+  /* ---------------- FP hands ---------------- */
+  function captureBase(hand, base, last) {
+    base.x = hand.position.x; base.y = hand.position.y; base.z = hand.position.z;
+    base.rx = hand.rotation.x; base.ry = hand.rotation.y; base.rz = hand.rotation.z;
+    last.x = base.x; last.y = base.y; last.z = base.z;
+  }
+  function handBase(hand, which) {
+    /* rebase if the child object changed (viewHands rebuild) or if
+       someone else moved it far from where we last wrote it */
+    var base = which === 0 ? S.baseL : S.baseR;
+    var last = which === 0 ? S.lastL : S.lastR;
+    var known = which === 0 ? S.handL : S.handR;
+    if (known !== hand ||
+        Math.abs(hand.position.x - last.x) > 0.22 ||
+        Math.abs(hand.position.y - last.y) > 0.22 ||
+        Math.abs(hand.position.z - last.z) > 0.22) {
+      captureBase(hand, base, last);
+      if (which === 0) S.handL = hand; else S.handR = hand;
+    }
+    return base;
+  }
+
+  function fpHands(dt) {
+    if (typeof gloveGroup === "undefined" || !gloveGroup || !gloveGroup.children) return;
+    var kids = gloveGroup.children;
+    if (kids.length < 2) return;
+    var handL = kids[0], handR = kids[1]; /* viewHands: [-1, 1] order */
+    if (!handL || !handR || !handL.position || !handR.position) return;
+    var bL = handBase(handL, 0), bR = handBase(handR, 1);
+    var amp = S.amp;
+    var gs = (typeof gameState !== "undefined") ? gameState : "";
+    var active = (gs === "playing" || gs === "ship") &&
+                 !(typeof localDead !== "undefined" && localDead);
+    if (!active) amp = 0;
+
+    var moving = (typeof playerMoving !== "undefined" && playerMoving);
+    var sprinting = (typeof playerSprinting !== "undefined" && playerSprinting);
+    var crouching = (typeof playerCrouching !== "undefined" && playerCrouching);
+    var downed = (typeof localDowned !== "undefined" && localDowned);
+    var bobPhase = (typeof player !== "undefined" && player) ? fin(player.bobPhase, 0) : 0;
+    var bobAmp = (typeof player !== "undefined" && player) ? fin(player.bobAmp, 0) : 0;
+
+    /* carry weight: hands sag + lagged sway; pack loads the left hand,
+       cargo (two-person/drag) pulls both hands in and down */
+    var carry = (typeof carrying !== "undefined") ? carrying : null;
+    var pack = (typeof backpackItem !== "undefined") ? backpackItem : null;
+    var heavy = (typeof carryingHeavy === "function") ? !!safe(carryingHeavy) : false;
+    var isCargo = !!(carry && carry.type === "cargo");
+    var weight = isCargo ? 3 : carry ? (carry.heavy ? 2 : 1) : 0;
+    var sagR = weight * 0.016, sagL = (pack ? (pack.heavy ? 0.034 : 0.02) : 0) + (isCargo ? 0.045 : 0);
+    if (isCargo) sagR = 0.045;
+    var swayTargetX = moving ? Math.sin(bobPhase) * (0.006 + weight * 0.007 + (sprinting ? 0.006 : 0)) : 0;
+    var swayTargetY = moving ? Math.abs(Math.cos(bobPhase)) * (0.004 + weight * 0.006) : 0;
+    /* heavier = slower, looser spring (weight you can feel) */
+    var k = 90 - weight * 16, c = 11 - weight * 1.4;
+    S.swayXVel += ((swayTargetX - S.swayX) * k - S.swayXVel * c) * dt;
+    S.swayX += S.swayXVel * dt;
+    S.swayYVel += ((swayTargetY - S.swayY) * k - S.swayYVel * c) * dt;
+    S.swayY += S.swayYVel * dt;
+
+    /* look lag: hands/torch trail yaw+pitch, settle smooth */
+    var yaw = (typeof player !== "undefined" && player) ? fin(player.yaw, 0) : 0;
+    var pitch = (typeof player !== "undefined" && player) ? fin(player.pitch, 0) : 0;
+    if (!S.lookInit) { S.prevYaw = yaw; S.prevPitch = pitch; S.lookInit = true; }
+    var dyaw = wrapPi(yaw - S.prevYaw), dpitch = pitch - S.prevPitch;
+    S.prevYaw = yaw; S.prevPitch = pitch;
+    if (dt > 0) {
+      S.lookYawVel = damp(S.lookYawVel, clamp(dyaw / dt, -6, 6), 14, dt);
+      S.lookPitchVel = damp(S.lookPitchVel, clamp(dpitch / dt, -6, 6), 14, dt);
+    }
+    S.lagX = damp(S.lagX, clamp(S.lookYawVel * 0.016, -0.045, 0.045), 10, dt);
+    S.lagY = damp(S.lagY, clamp(-S.lookPitchVel * 0.012, -0.035, 0.035), 10, dt);
+
+    /* idle breathing (ship/menu-safe, tiny) + crouch tuck + sprint pump */
+    var breathe = Math.sin(S.t * 1.7) * 0.0022 + Math.sin(S.t * 0.9 + 1.3) * 0.0016;
+    var pump = (moving && bobAmp > 0.001) ? Math.sin(bobPhase) * bobAmp * (sprinting ? 0.85 : 0.5) : 0;
+    var tuck = crouching && !downed ? 0.02 : 0;
+
+    /* throw windup: pull back/down, twist; release handled by follow */
+    var wind = S.chargeWas ? (S.chargeAmt || 0) : 0;
+    /* emote gestures (per-hand; W8MP already flourishes gloveGroup) */
+    var em = S.emoteKind, emT = S.emoteT;
+    var emEnv = em ? Math.sin(Math.min(1, emT * 1.15) * Math.PI) : 0; /* in/out */
+    var eLx = 0, eLy = 0, eLz = 0, eRx = 0, eRy = 0, eRz = 0, eRrz = 0, eLrz = 0;
+    if (em === "wave") { eRy = 0.30 * emEnv; eRx = -0.06 * emEnv; eRrz = Math.sin(S.t * 17) * 0.5 * emEnv; }
+    else if (em === "point") { eRz = -0.24 * emEnv; eRy = 0.10 * emEnv; eRx = -0.05 * emEnv; }
+    else if (em === "laugh") { var lb = Math.abs(Math.sin(S.t * 13)) * 0.035 * emEnv; eLy = lb; eRy = lb; eLx = 0.05 * emEnv; eRx = -0.05 * emEnv; }
+    else if (em === "facepalm") { eRy = 0.34 * emEnv; eRx = -0.20 * emEnv; eRz = -0.10 * emEnv; }
+    else if (em === "honk") { var hb = Math.sin(S.t * 20) * 0.03 * emEnv; eLy = 0.16 * emEnv + hb; eRy = 0.16 * emEnv - hb; eLz = -0.08 * emEnv; eRz = -0.08 * emEnv; }
+
+    /* downed crawl: alternating paddle, hands reach forward in turn */
+    S.crawlAmt = damp(S.crawlAmt, downed ? 1 : 0, 6, dt);
+    if (downed && moving) S.crawlPhase += dt * 5.2;
+    var crawl = S.crawlAmt;
+    var padL = Math.sin(S.crawlPhase), padR = Math.sin(S.crawlPhase + Math.PI);
+
+    var fwd = (S.follow + S.push) * amp;              /* throw/shove reach */
+    var dipY = S.dip * 0.55 * amp;
+    var commonX = (S.swayX + S.lagX * 0.7) * amp;
+    var commonY = (-S.swayY + breathe - tuck - dipY) * amp;
+
+    /* left hand */
+    var lx = bL.x + commonX + (isCargo ? 0.10 : 0) * amp + eLx * amp + crawl * padL * 0.03 * amp;
+    var ly = bL.y + commonY - sagL * amp + pump * 0.6 * amp + eLy * amp +
+             crawl * (-0.05 + Math.max(0, padL) * 0.045) * amp - wind * 0.02 * amp;
+    var lz = bL.z + (wind * 0.07 - fwd * 0.75 + (sprinting ? 0.02 : 0)) * amp + eLz * amp -
+             crawl * Math.max(0, padL) * 0.13 * amp;
+    handL.position.set(lx, ly, lz);
+    handL.rotation.set(
+      bL.rx + (wind * 0.22 - fwd * 1.1 + crawl * padL * 0.3) * amp,
+      bL.ry + (S.lagX * 1.6 + (isCargo ? -0.3 : 0)) * amp,
+      bL.rz + (S.swayX * 2.2 + eLrz) * amp);
+    S.lastL.x = lx; S.lastL.y = ly; S.lastL.z = lz;
+
+    /* right hand (torch hand: extra lag, windup leads) */
+    var rx = bR.x + commonX + S.lagX * 0.5 * amp - (isCargo ? 0.10 : 0) * amp + eRx * amp +
+             crawl * padR * 0.03 * amp;
+    var ry = bR.y + commonY - sagR * amp - pump * 0.6 * amp + S.lagY * amp + eRy * amp +
+             crawl * (-0.05 + Math.max(0, padR) * 0.045) * amp - wind * 0.045 * amp;
+    var rz = bR.z + (wind * 0.11 - fwd + (sprinting ? 0.03 : 0)) * amp + eRz * amp -
+             crawl * Math.max(0, padR) * 0.13 * amp;
+    handR.position.set(rx, ry, rz);
+    handR.rotation.set(
+      bR.rx + (wind * 0.38 - fwd * 1.5 + crawl * padR * 0.3) * amp,
+      bR.ry + (S.lagX * 2.2 + (isCargo ? 0.3 : 0)) * amp,
+      bR.rz + (-S.swayX * 2.2 - wind * 0.3 + eRrz) * amp);
+    S.lastR.x = rx; S.lastR.y = ry; S.lastR.z = rz;
+
+    /* gloveGroup yaw only (x/z belong to W8MP emote flourish) */
+    gloveGroup.rotation.y = (S.lagX * 0.9 + S.swayX * 1.4) * amp;
+
+    /* flashlight beam lag via target (position.x/y belong to W1/W6) */
+    if (typeof flashlight !== "undefined" && flashlight && flashlight.target) {
+      var tp = flashlight.target.position;
+      if (!S.flashInit) { S.flashBaseX = tp.x; S.flashBaseY = tp.y; S.flashBaseZ = tp.z; S.flashInit = true; }
+      tp.x = S.flashBaseX + clamp(S.lookYawVel * 0.55, -1.1, 1.1) * amp;
+      tp.y = S.flashBaseY + clamp(S.lookPitchVel * 0.4, -0.8, 0.8) * amp - S.dip * 2.2 * amp;
+      tp.z = S.flashBaseZ;
+    }
+  }
+
+  /* ---------------- camera weight ---------------- */
+  function cameraTick(dt) {
+    if (typeof camera === "undefined" || !camera) return;
+    var gs = (typeof gameState !== "undefined") ? gameState : "";
+    var spectating = (typeof localDead !== "undefined" && localDead);
+    var want = (gs === "playing" && !spectating) ? S.amp : 0;
+
+    var moving = (typeof playerMoving !== "undefined" && playerMoving);
+    var sprinting = (typeof playerSprinting !== "undefined" && playerSprinting);
+    var downed = (typeof localDowned !== "undefined" && localDowned);
+    var bobPhase = (typeof player !== "undefined" && player) ? fin(player.bobPhase, 0) : 0;
+    var bobAmp = (typeof player !== "undefined" && player) ? fin(player.bobAmp, 0) : 0;
+
+    /* sprint lean eases in/out; step roll syncs to core bobPhase
+       (core already bobs Y/X and a whisper of roll — ours is the
+       weight on top, deliberately smaller than core's own bob) */
+    S.sprintLean = damp(S.sprintLean, (sprinting && moving) ? 1 : 0, 5, dt);
+    var stepY = moving ? Math.sin(bobPhase * 2) * bobAmp * 0.16 : 0;
+    var stepRoll = moving ? Math.sin(bobPhase) * (sprinting ? 0.0075 : 0.0045) : 0;
+    var crawlRoll = downed ? Math.sin(S.crawlPhase) * 0.028 * S.crawlAmt : 0;
+    var crawlY = downed && moving ? Math.abs(Math.sin(S.crawlPhase)) * 0.012 : 0;
+    var wind = S.chargeWas ? (S.chargeAmt || 0) : 0;
+
+    var offY = (stepY + crawlY - S.dip * 0.5) * want;
+    var offRoll = (stepRoll + crawlRoll + S.flinch + S.swayX * 0.35) * want;
+    var offPitch = (-0.016 * S.sprintLean + wind * 0.012 - S.follow * 0.05 -
+                    S.push * 0.06 + S.dip * 0.35) * want;
+    S.stepRoll = stepRoll;
+
+    /* match-restore: if last frame's written values are still in
+       place, core did not rewrite the camera (pause/hitch/other
+       module) — remove our previous delta before adding the new one.
+       If core rewrote it (normal playing frame), just add. Either way
+       the offset is bounded and returns to zero with `want`. */
+    if (S.camApplied) {
+      var still = Math.abs(camera.position.y - S.camWrittenY) < 0.0006 &&
+                  Math.abs(camera.rotation.z - S.camWrittenRoll) < 0.0006 &&
+                  Math.abs(camera.rotation.x - S.camWrittenPitch) < 0.0006;
+      if (still) {
+        camera.position.y -= S.camY;
+        camera.rotation.z -= S.camRoll;
+        camera.rotation.x -= S.camPitch;
+      }
+      S.camApplied = false;
+    }
+    if (want === 0 && offY === 0 && offRoll === 0 && offPitch === 0) {
+      S.camY = S.camRoll = S.camPitch = 0;
+      return;
+    }
+    camera.position.y += offY;
+    camera.rotation.z += offRoll;
+    camera.rotation.x += offPitch;
+    S.camY = offY; S.camRoll = offRoll; S.camPitch = offPitch;
+    S.camWrittenY = camera.position.y;
+    S.camWrittenRoll = camera.rotation.z;
+    S.camWrittenPitch = camera.rotation.x;
+    S.camApplied = true;
+  }
+
+  /* ---------------- teammate polish ---------------- */
+  function entryState(e) {
+    if (!e._w9p) e._w9p = {
+      headY: 0, bodyZ: 0, armZL: 0, armYL: 0, armYR: 0,
+      legZL: 0, legZR: 0, groupY: 0, prevX: null, prevZ: null,
+      moveYaw: 0, prevEmote: "", idleSeed: Math.random() * 6.28
+    };
+    return e._w9p;
+  }
+  function crewTick(dt) {
+    S.crewSeen = 0; S.kneeling = 0;
+    if (typeof mp === "undefined" || !mp || !mp.crew) return;
+    var crew = mp.crew;
+    var gs = (typeof gameState !== "undefined") ? gameState : "";
+    var inShift = gs === "playing" || gs === "paused";
+    var amp = S.crewAmp;
+    var px = (typeof player !== "undefined" && player && player.pos) ? player.pos.x : 0;
+    var pz = (typeof player !== "undefined" && player && player.pos) ? player.pos.z : 0;
+    var st = w8mpState();
+    var emotes = st ? st.emotes : null;
+    var wallNow = (typeof performance !== "undefined") ? performance.now() : 0;
+
+    for (var i = 0; i < crew.length; i++) {
+      var e = crew[i];
+      if (!e || e.isLocal || !e.model || e.disconnectedAt) continue;
+      var m = e.model;
+      if (!m.group || !m.head || !m.body) continue;
+      S.crewSeen++;
+      var w = entryState(e);
+      var ex = e.pos ? fin(e.pos.x, 0) : m.group.position.x;
+      var ez = e.pos ? fin(e.pos.z, 0) : m.group.position.z;
+
+      /* shove-giver inference edge (see observe) */
+      var em = emotes ? emotes[e.id] : null;
+      var emKind = (em && em.until > wallNow) ? em.kind : "";
+      if (emKind === "shoved" && w.prevEmote !== "shoved" &&
+          Math.hypot(ex - px, ez - pz) < 3.4) S.shoveSeenAt = S.t;
+      w.prevEmote = emKind;
+
+      /* movement direction (smoothed, from authoritative pos) */
+      if (w.prevX === null) { w.prevX = ex; w.prevZ = ez; }
+      var mdx = ex - w.prevX, mdz = ez - w.prevZ;
+      if (mdx * mdx + mdz * mdz > 0.0004) w.moveYaw = Math.atan2(mdx, mdz);
+      w.prevX = ex; w.prevZ = ez;
+      var speed = fin(e.speedShown, 0);
+      var moving = speed > 0.35;
+      var phase = fin(e.walkPhase, 0);
+      var carryingId = (e.carryingId !== null && e.carryingId !== undefined);
+      var heavy = !!e.heavy;
+      if (!heavy && carryingId && typeof lootItems !== "undefined" && lootItems[e.carryingId])
+        heavy = !!lootItems[e.carryingId].heavy;
+
+      /* targets */
+      var tHeadY = 0, tBodyZ = 0, tArmZL = 0, tArmYL = 0, tArmYR = 0;
+      var tLegZL = 0, tLegZR = 0, tGroupY = 0;
+
+      if (!inShift || e.dead) {
+        /* restore everything to core pose */
+      } else if (e.downed) {
+        /* downed reach: roll + left-arm splay paddling toward help,
+           head turned to nearest living teammate (or local player) */
+        var reach = moving ? Math.sin(phase * 1.4) : Math.sin(S.t * 2.1 + w.idleSeed);
+        tBodyZ = 0.10 + reach * 0.07;
+        tArmZL = -0.55 - Math.max(0, reach) * 0.4;
+        tArmYL = reach * 0.5; tArmYR = -reach * 0.5;
+        tLegZL = -0.12; tLegZR = 0.12;
+        var bx = px, bz = pz, bd = 1e9;
+        for (var j = 0; j < crew.length; j++) {
+          var o = crew[j];
+          if (!o || o === e || o.downed || o.dead || o.disconnectedAt || !o.pos) continue;
+          var dd = (o.pos.x - ex) * (o.pos.x - ex) + (o.pos.z - ez) * (o.pos.z - ez);
+          if (dd < bd) { bd = dd; bx = o.pos.x; bz = o.pos.z; }
+        }
+        tHeadY = clamp(wrapPi(Math.atan2(bx - ex, bz - ez) - m.group.rotation.y), -0.85, 0.85);
+      } else {
+        /* revive kneel: holding revive (synced reviveHoldId), or
+           standing still beside a downed teammate */
+        var reviving = (e.reviveHoldId !== null && e.reviveHoldId !== undefined);
+        var downedNear = null, downedD = 2.9;
+        for (var q = 0; q < crew.length; q++) {
+          var d = crew[q];
+          if (!d || d === e || !d.downed || d.dead || d.disconnectedAt || !d.pos) continue;
+          var dq = Math.hypot(d.pos.x - ex, d.pos.z - ez);
+          if (dq < downedD) { downedD = dq; downedNear = d; }
+        }
+        var nearX = downedNear ? downedNear.pos.x : px;
+        var nearZ = downedNear ? downedNear.pos.z : pz;
+        if (!downedNear && typeof localDowned !== "undefined" && localDowned &&
+            Math.hypot(px - ex, pz - ez) < 2.9) downedNear = e; /* local player is the downed one */
+        var kneel = reviving || (downedNear && !moving);
+        if (kneel && downedNear) {
+          S.kneeling++;
+          tGroupY = -0.27;
+          tLegZL = -0.38; tLegZR = 0.38;          /* knees splayed */
+          tBodyZ = 0.05;
+          tArmZL = heavy ? 0 : 0.42;              /* reaching down-in */
+          tArmYL = -0.45; tArmYR = 0.45;
+          tHeadY = clamp(wrapPi(Math.atan2(nearX - ex, nearZ - ez) -
+                                 m.group.rotation.y), -0.7, 0.7);
+        } else if (carryingId) {
+          /* carry pose offset on top of W6/W8 arm.x: inward twist
+             (swings carry visual), weight roll synced to steps.
+             Heavy/cargo arm z stays W8PHYS's — untouched here. */
+          tArmYL = -0.38; tArmYR = 0.38;
+          if (!heavy) tArmZL = 0.30 + (moving ? Math.sin(phase) * 0.05 : 0);
+          tBodyZ = moving ? Math.sin(phase) * (heavy ? 0.055 : 0.035) : Math.sin(S.t * 1.6 + w.idleSeed) * 0.012;
+          tLegZL = moving ? -0.05 : 0; tLegZR = moving ? 0.05 : 0;
+          tHeadY = moving ? clamp(wrapPi(w.moveYaw - m.group.rotation.y), -0.5, 0.5) * 0.7
+                          : Math.sin(S.t * 0.7 + w.idleSeed) * 0.14;
+        } else {
+          /* loco: arm counter-swing (left z; right side read via body
+             roll + leg splay since armR.z is owned), head toward
+             move dir while moving, toward nearest teammate at idle */
+          var swingAmt = moving ? clamp(0.25 + speed * 0.09, 0.25, 0.75) : 0;
+          tArmZL = -0.10 - Math.sin(phase) * 0.16 * swingAmt;
+          tArmYL = Math.sin(phase) * 0.22 * swingAmt;
+          tArmYR = -Math.sin(phase) * 0.22 * swingAmt;
+          tBodyZ = moving ? Math.sin(phase) * 0.045 * swingAmt
+                          : Math.sin(S.t * 1.4 + w.idleSeed) * 0.014;
+          tLegZL = moving ? -0.04 - Math.sin(phase) * 0.03 : -0.02;
+          tLegZR = moving ? 0.04 + Math.sin(phase) * 0.03 : 0.02;
+          if (moving) {
+            tHeadY = clamp(wrapPi(w.moveYaw - m.group.rotation.y), -0.65, 0.65);
+          } else {
+            var nx = px, nz = pz, nd = 36; /* 6m, squared */
+            for (var n = 0; n < crew.length; n++) {
+              var o2 = crew[n];
+              if (!o2 || o2 === e || o2.dead || o2.disconnectedAt || !o2.pos) continue;
+              var dn = (o2.pos.x - ex) * (o2.pos.x - ex) + (o2.pos.z - ez) * (o2.pos.z - ez);
+              if (dn < nd) { nd = dn; nx = o2.pos.x; nz = o2.pos.z; }
+            }
+            tHeadY = nd < 36
+              ? clamp(wrapPi(Math.atan2(nx - ex, nz - ez) - m.group.rotation.y), -0.6, 0.6) * 0.8
+              : Math.sin(S.t * 0.55 + w.idleSeed) * 0.3;
+          }
+        }
+        /* emote head/body accent (arm x/z poses are W8MP's) */
+        if (emKind === "laugh") tBodyZ += Math.sin(S.t * 13) * 0.03;
+        else if (emKind === "wave") tHeadY += Math.sin(S.t * 5) * 0.08;
+      }
+
+      /* smooth toward targets (kneel slower, head quicker) */
+      w.headY = damp(w.headY, tHeadY * amp, 7, dt);
+      w.bodyZ = damp(w.bodyZ, tBodyZ * amp, 8, dt);
+      w.armZL = damp(w.armZL, tArmZL * amp, 9, dt);
+      w.armYL = damp(w.armYL, tArmYL * amp, 9, dt);
+      w.armYR = damp(w.armYR, tArmYR * amp, 9, dt);
+      w.legZL = damp(w.legZL, tLegZL * amp, 8, dt);
+      w.legZR = damp(w.legZR, tLegZR * amp, 8, dt);
+      w.groupY = damp(w.groupY, tGroupY * amp, 6, dt);
+      if (Math.abs(w.groupY) < 0.001 && tGroupY === 0) w.groupY = 0;
+
+      m.head.rotation.y = w.headY;
+      m.body.rotation.z = w.bodyZ;
+      if (m.armL) { m.armL.rotation.y = w.armYL; if (!heavy || e.downed) m.armL.rotation.z = w.armZL; }
+      if (m.armR) m.armR.rotation.y = w.armYR;
+      if (m.legL) m.legL.rotation.z = w.legZL;
+      if (m.legR) m.legR.rotation.z = w.legZR;
+      m.group.position.y = w.groupY;
+    }
+  }
+
+  /* ---------------- tick ---------------- */
+  function tick(dt) {
+    dt = clamp(fin(dt, 0.016), 0, 0.05);
+    S.lastDt = dt;
+    S.t += dt;
+    var red = reduced();
+    S.amp = red ? 0 : 1;
+    S.crewAmp = red ? 0.25 : 1;
+    S.playing = (typeof gameState !== "undefined" && gameState === "playing");
+    safe(function () { observe(dt); });
+    stepSprings(dt);
+    safe(function () { fpHands(dt); });
+    safe(function () { cameraTick(dt); });
+    safe(function () { crewTick(dt); });
+  }
+
+  var lastNow = 0, rafOn = false;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = lastNow ? (now - lastNow) / 1000 : 0.016;
+    lastNow = now;
+    tick(dt);
+  }
+  /* defer first registration so we queue AFTER animate (see header) */
+  if (typeof requestAnimationFrame === "function" && typeof setTimeout === "function") {
+    setTimeout(function () {
+      if (!rafOn) { rafOn = true; requestAnimationFrame(frame); }
+    }, 0);
+  }
+
+  function state() {
+    return {
+      version: VERSION,
+      amp: S.amp, crewAmp: S.crewAmp, playing: S.playing,
+      dip: Math.round(S.dip * 1000) / 1000,
+      flinch: Math.round(S.flinch * 1000) / 1000,
+      follow: Math.round(S.follow * 1000) / 1000,
+      push: Math.round(S.push * 1000) / 1000,
+      charge: S.chargeWas ? Math.round((S.chargeAmt || 0) * 100) / 100 : 0,
+      emote: S.emoteKind || null,
+      cam: { y: Math.round(S.camY * 1000) / 1000,
+             roll: Math.round(S.camRoll * 1000) / 1000,
+             pitch: Math.round(S.camPitch * 1000) / 1000,
+             applied: S.camApplied },
+      crewSeen: S.crewSeen, kneeling: S.kneeling,
+      hooks: {
+        phys: !!w8phys(),
+        mp: !!w8mpState(),
+        gloves: (typeof gloveGroup !== "undefined" && gloveGroup && gloveGroup.children)
+          ? gloveGroup.children.length : 0
+      }
+    };
+  }
+
+  window.DeadShiftW9PLAYER = {
+    version: VERSION,
+    state: state,
+    _test: {
+      tick: function (dt) { tick(typeof dt === "number" ? dt : 0.016); return state(); },
+      S: S
+    }
+  };
+  return window.DeadShiftW9PLAYER;
+})();
+
+
+/* ===== WAVE 9 MOTION: w9-env.js ===== */
+/* =====================================================================
+   WAVE 9 · MODULE C — ENVIRONMENT MOTION + TRANSITIONS
+   (protocol 3 unchanged, additive, cosmetic only)
+
+   INTEGRATION: insert this whole file inside the main IIFE, before the
+   render loop starts (same slot family as the Wave 7/8 modules). It
+   relies only on closure access to THREE, scene, camera, gameState,
+   settings, flashReduceOn and save.map; everything else it touches
+   (GFX, gateBars/shortcutBars + gateAnim/shortcutAnim, steamVents,
+   PAD, reduceMotion, W3, window.DeadShiftW7) is typeof-guarded, so a
+   missing/renamed binding degrades to structural discovery or a skip,
+   never a crash. Own RAF, dt clamped, no per-frame allocations, no
+   protocol / movement / collider / loot changes. Pitch darkness is
+   preserved: nothing here raises emissive intensity above its captured
+   base, adds a light, or brightens a material.
+
+   DISCOVERED IN index.html (nothing in the scene is named, so discovery
+   is structural, name/userData first if a future build adds tags):
+   - Hanging lamps: unnamed Groups at scene root, each holding a cable
+     cylinder + cone shade + bulb sphere (MAT.bulb) + a 0xffc26b glow
+     sprite (+ GFX volumetric cone / optional PointLight). ~29 of them,
+     shared by all three maps. Group origin sits on the FLOOR, so sway
+     is a ±2cm position drift (light + glow move with it), never a
+     rotation about the floor pivot.
+   - Ship (SSV Clockwork, z≈92): hologram sphere r0.62 + torus ring +
+     planet sphere r13 + BackSide atmosphere shell + star Points, all
+     unnamed inside one Group. Reached via DeadShiftW7._test.ship when
+     present, else by geometry. NOTE: W7's shipTick already rotates
+     planet/holo/ring and bobs the holo, so this module only ADDS a
+     complementary emissive pulse / scale breath / atmosphere shimmer
+     and rotates them itself only if W7 is absent (fallback flag).
+     Stars are counted, not rotated (their geometry is in world coords;
+     rotating the Points object would orbit them around the origin).
+   - Water: pump-room + Hollows planes (transparent standard material,
+     y<0.1) and MAT.puddle circles. GFX already scrolls the shared
+     water normalMap offset every frame, so shimmer here is a gentle
+     normalScale breathing around the captured base — offset is only
+     drifted if a material has its own repeating colour map. The W8
+     flood plane (no map/normalMap, opacity owned by the event module)
+     is deliberately left alone.
+   - Gates: gateBars / shortcutBars Groups (children in world coords,
+     group at origin); main loop owns position.y (gateAnim). Micro-
+     motion is an x/z grinding shudder ONLY while the gate is mid-
+     travel; position.y is never touched.
+   - Hanging signs: EXTRACTION pad sign + CLOCK IN sign (front/back
+     plane pairs on thin chain cylinders). Detected by chain-pair
+     proximity so flush wall signs never sway.
+   - Steam vents: closure steamVents[] (3 vents, sprites recycled by
+     animateSteamVents). Secondary wisps are our own 2 sprites/vent,
+     shown only in idle/cooldown at ≤0.05 opacity; warn/blast stays
+     entirely the main system's. Skipped on GFX low / atmosphere off.
+   - Extraction pad: beam opacity + column are owned by core/W1 and
+     MAT.padGlow is shared, so only the corner glow sprites get a
+     scale pulse (opacity/emissive untouched).
+   - Own props (fallback dressing): two dark hanging cable+hook props
+     parented to the ship group (ceiling-pivot sway), since the ship
+     has no hanging props of its own. Spawn needs none — lamps and
+     the CLOCK IN sign already move there.
+
+   TRANSITIONS (observed purely from gameState changes + the existing
+   #ship-fade landing label / W7 ship.landing flag):
+   - Fade-to-black dip on ship→playing, menu/hq/lobby→playing,
+     playing→won/failed, →ship, and results→menu. Overlay is
+     pointer-events:none at all times, so input is never blocked or
+     trapped; total dip ≤ ~0.8s (hard cap 1.15s).
+   - Letterbox bars during the landing sequence, retracting ~0.85s
+     after play begins (also a short cinematic hold on shift start).
+   - Results stagger-in: CSS class on #win-overlay / #fail-overlay
+     animating .panel children with nth-child delays, revealed as the
+     extraction dip lifts.
+   - reduceMotion (settings or the synced closure flag): no sway, no
+     shudder, no letterbox, no stagger, dip peak capped at 0.3.
+   - flashReduceOn: pulses go steady, dip peak capped at 0.45 with
+     slower ramps. GFX low: no wisps/sign sway/pad pulse, half the
+     lamps sway.
+   ===================================================================== */
+var W9ENV = (function () {
+  if (typeof window !== "undefined" && window.DeadShiftW9ENV)
+    return window.DeadShiftW9ENV;
+  var VERSION = "WAVE 9 · ENV MOTION · PROTOCOL 3";
+
+  function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+  /* ---------------- guarded closure readers ---------------- */
+  function gs() {
+    return (typeof gameState !== "undefined" && gameState) ? gameState : "menu";
+  }
+  function curMap() {
+    var m = null;
+    safe(function () {
+      if (typeof W3 !== "undefined" && W3 && W3.currentMap) m = W3.currentMap();
+    });
+    if (!m && typeof save !== "undefined" && save) m = save.map;
+    return m || "quarry";
+  }
+  function motionReduced() {
+    if (typeof settings !== "undefined" && settings && settings.reduceMotion) return true;
+    return !!(typeof reduceMotion !== "undefined" && reduceMotion);
+  }
+  function flashReduced() {
+    return !!(typeof flashReduceOn !== "undefined" && flashReduceOn);
+  }
+  var qualityCache = "high", qualityAt = -1e9;
+  function quality(now) {
+    if (now - qualityAt < 2000) return qualityCache;
+    qualityAt = now;
+    var q = null;
+    safe(function () {
+      if (typeof GFX !== "undefined" && GFX && GFX.quality) q = GFX.quality();
+    });
+    if (!q && typeof settings !== "undefined" && settings &&
+        typeof settings.graphics === "string") q = settings.graphics;
+    if (!q) safe(function () { q = window.localStorage.getItem("deadShiftGfx"); });
+    qualityCache = (q === "low" || q === "medium" || q === "high") ? q : "high";
+    return qualityCache;
+  }
+  function atmosphereOff() {
+    return !!(typeof settings !== "undefined" && settings &&
+              settings.atmosphere === "off");
+  }
+  function closureVal(name) {
+    /* typeof on an undeclared name is safe; TDZ names throw -> caught. */
+    return safe(function () {
+      switch (name) {
+        case "gateBars": return typeof gateBars !== "undefined" ? gateBars : null;
+        case "shortcutBars": return typeof shortcutBars !== "undefined" ? shortcutBars : null;
+        case "gateAnim": return typeof gateAnim !== "undefined" ? gateAnim : null;
+        case "shortcutAnim": return typeof shortcutAnim !== "undefined" ? shortcutAnim : null;
+        case "steamVents": return typeof steamVents !== "undefined" ? steamVents : null;
+        case "PAD": return typeof PAD !== "undefined" ? PAD : null;
+      }
+      return null;
+    }) || null;
+  }
+
+  /* ---------------- DOM: fade dip + letterbox + results stagger ---------------- */
+  var fadeEl = null, barTop = null, barBot = null, domReady = false;
+  function buildDom() {
+    if (domReady || typeof document === "undefined" || !document.body) return;
+    domReady = true;
+    safe(function () {
+      var st = document.createElement("style");
+      st.textContent = [
+        "#w9env-fade{position:fixed;inset:0;background:#000;opacity:0;",
+        "pointer-events:none;z-index:44;transition:opacity .3s ease}",
+        ".w9env-bar{position:fixed;left:0;right:0;height:0;background:#000;",
+        "pointer-events:none;z-index:43;transition:height .45s ease}",
+        "#w9env-bar-top{top:0}#w9env-bar-bot{bottom:0}",
+        ".w9env-bar.on{height:6.5vh}",
+        "@keyframes w9env-rise{from{opacity:0;transform:translateY(14px)}",
+        "to{opacity:1;transform:translateY(0)}}",
+        "#win-overlay.w9env-in .panel>*,#fail-overlay.w9env-in .panel>*{",
+        "animation:w9env-rise .5s ease both}",
+        "#win-overlay.w9env-in .panel>*:nth-child(2),",
+        "#fail-overlay.w9env-in .panel>*:nth-child(2){animation-delay:.07s}",
+        "#win-overlay.w9env-in .panel>*:nth-child(3),",
+        "#fail-overlay.w9env-in .panel>*:nth-child(3){animation-delay:.14s}",
+        "#win-overlay.w9env-in .panel>*:nth-child(4),",
+        "#fail-overlay.w9env-in .panel>*:nth-child(4){animation-delay:.21s}",
+        "#win-overlay.w9env-in .panel>*:nth-child(5),",
+        "#fail-overlay.w9env-in .panel>*:nth-child(5){animation-delay:.28s}",
+        "#win-overlay.w9env-in .panel>*:nth-child(6),",
+        "#fail-overlay.w9env-in .panel>*:nth-child(6){animation-delay:.35s}",
+        "#win-overlay.w9env-in .panel>*:nth-child(n+7),",
+        "#fail-overlay.w9env-in .panel>*:nth-child(n+7){animation-delay:.42s}",
+        "body.w9env-rm #win-overlay.w9env-in .panel>*,",
+        "body.w9env-rm #fail-overlay.w9env-in .panel>*{animation:none}",
+        "body.w9env-rm .w9env-bar{transition:none}",
+        "@media (prefers-reduced-motion:reduce){",
+        "#win-overlay.w9env-in .panel>*,#fail-overlay.w9env-in .panel>*{animation:none}",
+        ".w9env-bar{transition:none}}"
+      ].join("");
+      document.head.appendChild(st);
+      fadeEl = document.createElement("div"); fadeEl.id = "w9env-fade";
+      barTop = document.createElement("div");
+      barTop.id = "w9env-bar-top"; barTop.className = "w9env-bar";
+      barBot = document.createElement("div");
+      barBot.id = "w9env-bar-bot"; barBot.className = "w9env-bar";
+      document.body.appendChild(barTop);
+      document.body.appendChild(barBot);
+      document.body.appendChild(fadeEl);
+    });
+  }
+
+  /* dip state machine: stage 0 idle, 1 fading in, 2 hold, 3 fading out.
+     The overlay never takes pointer events, so even a stuck stage can
+     only darken the screen briefly — and the tick force-clears it. */
+  var dipStage = 0, dipUntil = 0, dipHoldMs = 0, dipOutMs = 0, dipPeak = 0;
+  var barsOn = false, barsUntil = 0;
+  var staggerEl = null, staggerUntil = 0;
+  var lastTransition = "";
+  function startDip(peak, inMs, holdMs, outMs, now) {
+    if (!fadeEl) return;
+    if (motionReduced()) peak = Math.min(peak, 0.3);
+    if (flashReduced()) {
+      peak = Math.min(peak, 0.45);
+      inMs = Math.round(inMs * 1.4); outMs = Math.round(outMs * 1.4);
+    }
+    var total = inMs + holdMs + outMs;
+    if (total > 1150) { /* hard cap: never a >1.2s transition */
+      var k = 1150 / total;
+      inMs = Math.round(inMs * k); holdMs = Math.round(holdMs * k);
+      outMs = Math.round(outMs * k);
+    }
+    dipPeak = peak; dipHoldMs = holdMs; dipOutMs = outMs;
+    dipStage = 1; dipUntil = now + inMs;
+    fadeEl.style.transitionDuration = inMs + "ms";
+    fadeEl.style.opacity = String(peak);
+  }
+  function setBars(on) {
+    if (barsOn === on || !barTop) return;
+    barsOn = on;
+    barTop.classList.toggle("on", on);
+    barBot.classList.toggle("on", on);
+  }
+  function staggerResults(won, now) {
+    if (motionReduced() || typeof document === "undefined") return;
+    var elx = document.getElementById(won ? "win-overlay" : "fail-overlay");
+    if (!elx || elx.classList.contains("hidden")) return;
+    elx.classList.remove("w9env-in");
+    void elx.offsetWidth; /* restart the CSS animation */
+    elx.classList.add("w9env-in");
+    staggerEl = elx; staggerUntil = now + 1600;
+  }
+  function onStateChange(from, to, now) {
+    lastTransition = from + "->" + to;
+    if (from === "paused" || to === "paused") return;
+    if (to === "won" || to === "failed") {
+      startDip(to === "won" ? 0.82 : 0.88, 170, 70, 560, now);
+      staggerResults(to === "won", now);
+      barsUntil = 0; setBars(false);
+    } else if (from === "ship" && to === "playing") {
+      startDip(0.5, 120, 40, 520, now);
+      if (!motionReduced()) barsUntil = now + 850; /* landing bars retract */
+    } else if (to === "playing" &&
+               (from === "menu" || from === "hq" || from === "lobby")) {
+      startDip(0.38, 140, 30, 480, now);
+      if (!motionReduced()) { setBars(true); barsUntil = now + 750; }
+    } else if (to === "ship") {
+      startDip(0.34, 150, 30, 450, now);
+    } else if (from === "playing" &&
+               (to === "menu" || to === "hq" || to === "lobby")) {
+      startDip(0.3, 150, 30, 450, now);
+      barsUntil = 0; setBars(false);
+    } else if ((from === "won" || from === "failed") &&
+               (to === "menu" || to === "hq" || to === "lobby")) {
+      startDip(0.28, 140, 30, 420, now);
+    }
+  }
+  /* Landing is observable via W7's ship.landing flag; fallback is a
+     fresh "LANDING" label appearing in #ship-fade while aboard (the
+     label persists after landing, so only a CHANGE arms it, with an
+     expiry so it can never stick). */
+  var prevFadeText = "", landingUntil = 0;
+  function landingActive(now) {
+    var w7 = (typeof window !== "undefined") ? window.DeadShiftW7 : null;
+    if (w7 && w7._test && w7._test.ship && w7._test.ship.landing > 0) return true;
+    if (typeof document !== "undefined" && gs() === "ship") {
+      var elx = document.getElementById("ship-fade");
+      var txt = elx ? (elx.textContent || "") : "";
+      if (txt !== prevFadeText) {
+        prevFadeText = txt;
+        if (txt.indexOf("LANDING") >= 0) landingUntil = now + 2600;
+      }
+    }
+    return now < landingUntil;
+  }
+
+  /* ---------------- discovery cache ---------------- */
+  var cache = {
+    lamps: [],        /* {g, bx, bz, phase} */
+    waters: [],       /* {mat, bx, by, phase, map} normalScale breathing */
+    signs: [],        /* {obj, baseRz, phase} */
+    gates: [],        /* {g, animName, bx, bz, prevY} */
+    padGlows: [],     /* {sp, base, phase} */
+    wisps: [],        /* {sp, vent, phase} own steam sprites */
+    holo: null, planet: null, atmo: null, ring: null, shipGroup: null,
+    holoBaseEI: 0, atmoBaseOp: 0, stars: 0,
+    shipProps: [],    /* own cable anchors {g, phase} */
+    ventCount: 0
+  };
+  var fallbacks = {
+    shipViaW7: false, rotateShipOurselves: false,
+    gatesStructural: false, wispsSkipped: ""
+  };
+  var refreshes = 0, lastDiscoverAt = -1e9, lastChildCount = -1;
+  var shipPropsBuilt = false;
+
+  function tagOf(o) {
+    var t = "";
+    if (o.name) t += o.name + " ";
+    if (o.userData) {
+      if (o.userData.w9env) t += o.userData.w9env + " ";
+      if (o.userData.kind) t += o.userData.kind + " ";
+    }
+    return t.toLowerCase();
+  }
+  function baseOnce(obj, key, value) {
+    if (!obj.userData) obj.userData = {};
+    if (obj.userData[key] === undefined) obj.userData[key] = value;
+    return obj.userData[key];
+  }
+
+  function discover(now) {
+    if (typeof scene === "undefined" || !scene || !scene.traverse) return;
+    refreshes++; lastDiscoverAt = now;
+    var lamps = [], waters = [], waterMats = [], signs = [], gates = [];
+    var padGlows = [], chains = [], signCands = [];
+    var holo = null, planet = null, atmo = null, ring = null, shipGroup = null;
+    var stars = 0;
+    var pad = closureVal("PAD");
+
+    /* Ship refs first: W7 test hook is authoritative when present. */
+    var w7ship = null;
+    safe(function () {
+      if (window.DeadShiftW7 && window.DeadShiftW7._test)
+        w7ship = window.DeadShiftW7._test.ship;
+    });
+    if (w7ship && w7ship.group) {
+      shipGroup = w7ship.group; holo = w7ship.holo; planet = w7ship.planet;
+      fallbacks.shipViaW7 = true;
+    }
+    fallbacks.rotateShipOurselves = !w7ship;
+
+    scene.traverse(function (o) {
+      if (o === scene) return;
+      var tag = tagOf(o);
+      var geo = o.geometry, par = geo && geo.parameters;
+
+      /* --- ship pieces by tag or geometry --- */
+      if (!planet && o.isMesh && geo && geo.type === "SphereGeometry" &&
+          par && par.radius >= 10 && (tag.indexOf("planet") >= 0 || o.position.z > 60)) {
+        planet = o; if (!shipGroup) shipGroup = o.parent;
+      } else if (!atmo && o.isMesh && geo && geo.type === "SphereGeometry" &&
+                 par && par.radius >= 10 && o.material &&
+                 o.material.side === THREE.BackSide) {
+        atmo = o;
+      } else if (!holo && o.isMesh && geo && geo.type === "SphereGeometry" &&
+                 par && par.radius > 0.5 && par.radius < 0.75 &&
+                 o.material && o.material.transparent &&
+                 (tag.indexOf("holo") >= 0 || o.position.z > 60)) {
+        holo = o; if (!shipGroup) shipGroup = o.parent;
+      }
+      if (o.isPoints && shipGroup && o.parent === shipGroup) stars++;
+
+      if (o.parent !== scene) return; /* map props below live at root */
+
+      /* --- hanging lamp groups --- */
+      if (o.isGroup && o.name.indexOf("w8env-") !== 0 &&
+          tag.indexOf("w9env") < 0) {
+        var glow = null, bulb = null, bars = 0;
+        for (var i = 0; i < o.children.length; i++) {
+          var ch = o.children[i], cg = ch.geometry, cp = cg && cg.parameters;
+          if (ch.isSprite && ch.material && ch.material.color &&
+              ch.material.color.getHex && ch.material.color.getHex() === 0xffc26b) glow = ch;
+          else if (ch.isMesh && cg && cg.type === "SphereGeometry" &&
+                   cp && cp.radius > 0.06 && cp.radius < 0.13 &&
+                   ch.position.y > 2) bulb = ch;
+          else if (ch.isMesh && cg && cg.type === "CylinderGeometry" &&
+                   cp && cp.radiusTop < 0.06 && cp.height > 3) bars++;
+        }
+        if ((glow && bulb) || tag.indexOf("lamp") >= 0) {
+          lamps.push({
+            g: o,
+            bx: baseOnce(o, "w9envBx", o.position.x),
+            bz: baseOnce(o, "w9envBz", o.position.z),
+            phase: ((Math.round(o.position.x * 7) * 31 +
+                     Math.round(o.position.z * 7) * 17) % 628) / 100
+          });
+          return;
+        }
+        if (bars >= 6) { /* structural gate fallback */
+          gates.push({ g: o, animName: null,
+                       bx: baseOnce(o, "w9envBx", o.position.x),
+                       bz: baseOnce(o, "w9envBz", o.position.z),
+                       prevY: o.position.y });
+          return;
+        }
+      }
+
+      if (!o.isMesh && !o.isSprite) return;
+
+      /* --- pad corner glows (scale pulse only) --- */
+      if (o.isSprite && pad && o.material && o.material.color &&
+          o.material.color.getHex && o.material.color.getHex() === 0x2effa8 &&
+          o.position.y > 1.35 && o.position.y < 1.8 &&
+          Math.abs(o.position.x - pad.x) < 3.4 &&
+          Math.abs(o.position.z - pad.z) < 3.4) {
+        padGlows.push({ sp: o, base: baseOnce(o, "w9envScale", o.scale.x),
+                        phase: (o.position.x + o.position.z) * 1.3 });
+        return;
+      }
+      if (!o.isMesh || !geo || !par) return;
+
+      /* --- water planes + puddles --- */
+      var mat = o.material;
+      if (mat && mat.isMeshStandardMaterial && mat.transparent &&
+          o.position.y > -0.05 && o.position.y < 0.12 &&
+          Math.abs(o.rotation.x + Math.PI / 2) < 0.01) {
+        var isPlane = geo.type === "PlaneGeometry";
+        var isCircle = geo.type === "CircleGeometry";
+        var area = isPlane ? par.width * par.height
+                           : isCircle ? par.radius * par.radius * 3.14 : 0;
+        /* Only cache materials with a shimmer channel we may touch:
+           a normalMap (breathing) or an own repeating colour map.
+           This excludes contact-shadow blobs (basic material) and the
+           W8 flood plane (no maps; opacity owned by the event module). */
+        var ownMap = (mat.map && mat.map !== mat.normalMap &&
+                      mat.map.wrapS === THREE.RepeatWrapping) ? mat.map : null;
+        if (area >= 0.9 && (mat.normalMap || ownMap || tag.indexOf("water") >= 0) &&
+            waterMats.indexOf(mat) < 0) {
+          waterMats.push(mat);
+          waters.push({
+            mat: mat, map: ownMap,
+            bx: mat.normalMap ? baseOnce(mat, "w9envNsX", mat.normalScale.x) : 0,
+            by: mat.normalMap ? baseOnce(mat, "w9envNsY", mat.normalScale.y) : 0,
+            phase: (o.position.x * 0.7 + o.position.z * 1.1) % 6.28
+          });
+          return;
+        }
+      }
+
+      /* --- hanging-sign candidates + their chains --- */
+      if (geo.type === "PlaneGeometry" && mat && mat.map &&
+          o.position.y > 2.7 && o.position.y < 3.3 &&
+          par.width > 2.4 && par.width < 3.8 &&
+          par.height > 0.85 && par.height < 1.4) {
+        signCands.push(o); return;
+      }
+      if (geo.type === "CylinderGeometry" && par.radiusTop <= 0.021 &&
+          par.height > 0.4 && par.height < 0.65 && o.position.y > 3.2) {
+        chains.push(o); return;
+      }
+    });
+
+    /* A sign sways only if a chain pair actually hangs it (wall signs
+       are flush and have no chains, so they never qualify). Front/back
+       plane pairs share a position-derived phase and move together. */
+    for (var s = 0; s < signCands.length; s++) {
+      var so = signCands[s], near = 0;
+      for (var c = 0; c < chains.length; c++) {
+        if (Math.abs(chains[c].position.z - so.position.z) < 0.25 &&
+            Math.abs(Math.abs(chains[c].position.x - so.position.x) - 1.42) < 0.35)
+          near++;
+      }
+      if (near >= 2) {
+        signs.push({
+          obj: so, baseRz: baseOnce(so, "w9envRz", so.rotation.z),
+          phase: ((Math.round(so.position.x * 2) * 31 +
+                   Math.round(so.position.z * 2) * 17) % 628) / 100
+        });
+      }
+    }
+
+    /* Gates: closure bindings win over the structural fallback. */
+    var gb = closureVal("gateBars"), sb = closureVal("shortcutBars");
+    if (gb || sb) {
+      gates = [];
+      if (gb) gates.push({ g: gb, animName: "gateAnim",
+                           bx: baseOnce(gb, "w9envBx", gb.position.x),
+                           bz: baseOnce(gb, "w9envBz", gb.position.z),
+                           prevY: gb.position.y });
+      if (sb) gates.push({ g: sb, animName: "shortcutAnim",
+                           bx: baseOnce(sb, "w9envBx", sb.position.x),
+                           bz: baseOnce(sb, "w9envBz", sb.position.z),
+                           prevY: sb.position.y });
+      fallbacks.gatesStructural = false;
+    } else {
+      fallbacks.gatesStructural = gates.length > 0;
+    }
+
+    /* Holo ring: torus sitting on the hologram. */
+    if (holo && shipGroup) {
+      for (var r = 0; r < shipGroup.children.length; r++) {
+        var rc = shipGroup.children[r], rg = rc.geometry;
+        if (rc.isMesh && rg && rg.type === "TorusGeometry" &&
+            rg.parameters && rg.parameters.radius > 0.85 &&
+            rg.parameters.radius < 1.05 &&
+            Math.abs(rc.position.x - holo.position.x) < 0.3 &&
+            Math.abs(rc.position.z - holo.position.z) < 0.3) { ring = rc; break; }
+      }
+    }
+
+    cache.lamps = lamps; cache.waters = waters; cache.signs = signs;
+    cache.gates = gates; cache.padGlows = padGlows;
+    cache.holo = holo; cache.planet = planet; cache.atmo = atmo;
+    cache.ring = ring; cache.shipGroup = shipGroup; cache.stars = stars;
+    if (holo && holo.material)
+      cache.holoBaseEI = baseOnce(holo.material, "w9envEI",
+                                  holo.material.emissiveIntensity || 0.55);
+    if (atmo && atmo.material)
+      cache.atmoBaseOp = baseOnce(atmo.material, "w9envOp",
+                                  atmo.material.opacity || 0.1);
+
+    buildSteamWisps(now);
+    buildShipProps();
+    lastChildCount = scene.children.length;
+  }
+
+  /* Secondary steam wisps: our own sprites, idle-phase only. */
+  function buildSteamWisps(now) {
+    var vents = closureVal("steamVents");
+    cache.ventCount = vents ? vents.length : 0;
+    if (!vents || !vents.length) { fallbacks.wispsSkipped = "no steamVents"; return; }
+    if (cache.wisps.length) return; /* built once; quality gates visibility */
+    if (quality(now) === "low") { fallbacks.wispsSkipped = "gfx low"; return; }
+    if (atmosphereOff()) { fallbacks.wispsSkipped = "atmosphere off"; return; }
+    fallbacks.wispsSkipped = "";
+    safe(function () {
+      for (var i = 0; i < Math.min(vents.length, 4); i++) {
+        var v = vents[i];
+        var tex = (v.sprites && v.sprites[0] && v.sprites[0].sp &&
+                   v.sprites[0].sp.material) ? v.sprites[0].sp.material.map : null;
+        for (var k = 0; k < 2; k++) {
+          var sp = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: tex, color: 0x9fb4b8, transparent: true, opacity: 0,
+            depthWrite: false
+          }));
+          sp.name = "w9env-wisp";
+          sp.position.set(v.x, 0.2, v.z);
+          sp.visible = false;
+          scene.add(sp);
+          cache.wisps.push({ sp: sp, vent: v, phase: i * 0.37 + k * 0.5 });
+        }
+      }
+    });
+  }
+
+  /* Two dark hanging cable+hook props aboard ship (it has none of its
+     own). Parented to the ship group so visibility follows the hub;
+     anchor at the ceiling so sway is a true pendulum. No emissive. */
+  function buildShipProps() {
+    if (shipPropsBuilt || !cache.shipGroup || !cache.holo) return;
+    shipPropsBuilt = true;
+    safe(function () {
+      var cx = cache.holo.position.x, cz = cache.holo.position.z + 2.9;
+      var mat = new THREE.MeshStandardMaterial({
+        color: 0x1c1f22, roughness: 0.7, metalness: 0.5
+      });
+      var spots = [[cx - 4.6, cz + 4.9, 0.0], [cx + 6.1, cz - 4.9, 2.4]];
+      for (var i = 0; i < spots.length; i++) {
+        var anchor = new THREE.Group();
+        anchor.name = "w9env-ship-cable";
+        anchor.position.set(spots[i][0], 3.58, spots[i][1]);
+        var mount = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.16), mat);
+        mount.position.y = -0.02; anchor.add(mount);
+        var cable = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.016, 0.016, 0.72, 6), mat);
+        cable.position.y = -0.4; anchor.add(cable);
+        var hook = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.016, 6, 14), mat);
+        hook.position.y = -0.82; hook.rotation.x = 0.4; anchor.add(hook);
+        cache.shipGroup.add(anchor);
+        cache.shipProps.push({ g: anchor, phase: spots[i][2] });
+      }
+    });
+  }
+
+  /* ---------------- per-frame animation (no allocations) ---------------- */
+  var prevState = gs(), prevMap = curMap(), lastNow = 0, elapsed = 0;
+  var frame = 0, rmClassOn = false;
+
+  function tick(now) {
+    if (typeof now !== "number" || !(now >= 0)) now = performance.now();
+    var dt = lastNow ? clamp((now - lastNow) / 1000, 0, 0.05) : 0;
+    lastNow = now; frame++;
+    try {
+      buildDom();
+      var state = gs(), map = curMap();
+      var rm = motionReduced(), fr = flashReduced();
+      var low = quality(now) === "low";
+
+      if (rm !== rmClassOn && typeof document !== "undefined" && document.body) {
+        rmClassOn = rm;
+        document.body.classList.toggle("w9env-rm", rm);
+      }
+
+      /* refresh discovery on state/map change, scene growth (GFX/ship
+         build), or while the cache is still incomplete */
+      var childCount = (typeof scene !== "undefined" && scene)
+        ? scene.children.length : lastChildCount;
+      var incomplete = cache.lamps.length === 0 ||
+        (state === "ship" && !cache.holo);
+      if (state !== prevState) onStateChange(prevState, state, now);
+      if (state !== prevState || map !== prevMap ||
+          (childCount !== lastChildCount && now - lastDiscoverAt > 1500) ||
+          (incomplete && now - lastDiscoverAt > 4000)) {
+        safe(function () { discover(now); });
+      }
+      prevState = state; prevMap = map;
+
+      /* --- transition machines (run even while paused) --- */
+      if (dipStage === 1 && now >= dipUntil) {
+        dipStage = 2; dipUntil = now + dipHoldMs;
+      } else if (dipStage === 2 && now >= dipUntil) {
+        dipStage = 3; dipUntil = now + dipOutMs;
+        if (fadeEl) {
+          fadeEl.style.transitionDuration = dipOutMs + "ms";
+          fadeEl.style.opacity = "0";
+        }
+      } else if (dipStage === 3 && now >= dipUntil) {
+        dipStage = 0;
+        if (fadeEl) fadeEl.style.opacity = "0";
+      }
+      if (!rm && (landingActive(now) || now < barsUntil)) setBars(true);
+      else if (barsOn) setBars(false);
+      if (staggerEl && now >= staggerUntil) {
+        staggerEl.classList.remove("w9env-in"); staggerEl = null;
+      }
+
+      if (state === "paused") return; /* hold the frame, like core */
+      elapsed += dt;
+      var t = elapsed;
+      var inShip = state === "ship";
+      var camX = 0, camZ = 0, haveCam = false;
+      if (typeof camera !== "undefined" && camera && camera.position) {
+        camX = camera.position.x; camZ = camera.position.z; haveCam = true;
+      }
+
+      /* --- hanging lamp sway (position drift; origin is the floor) --- */
+      if (!rm && !inShip) {
+        var lamps = cache.lamps;
+        for (var i = 0; i < lamps.length; i++) {
+          if (low && (i & 1)) continue; /* half the lamps on GFX low */
+          var L = lamps[i];
+          if (haveCam) {
+            var dx = L.bx - camX, dz = L.bz - camZ;
+            if (dx * dx + dz * dz > 676) continue; /* >26m: skip */
+          }
+          L.g.position.x = L.bx + Math.sin(t * 0.5 + L.phase) * 0.018;
+          L.g.position.z = L.bz + Math.cos(t * 0.37 + L.phase * 1.7) * 0.014;
+        }
+      }
+
+      /* --- hanging sign sway --- */
+      if (!rm && !low && !inShip) {
+        for (var s = 0; s < cache.signs.length; s++) {
+          var sg = cache.signs[s];
+          sg.obj.rotation.z = sg.baseRz +
+            Math.sin(t * 0.45 + sg.phase) * 0.008;
+        }
+      }
+
+      /* --- gate grinding shudder, mid-travel only, never position.y --- */
+      if (!rm && !inShip) {
+        for (var gi = 0; gi < cache.gates.length; gi++) {
+          var gt = cache.gates[gi], moving = false;
+          if (gt.animName) {
+            var av = closureVal(gt.animName);
+            moving = (typeof av === "number" && av > 0.001 && av < 0.999);
+          } else {
+            moving = Math.abs(gt.g.position.y - gt.prevY) > 0.0005;
+          }
+          gt.prevY = gt.g.position.y;
+          if (moving) {
+            gt.g.position.x = gt.bx + Math.sin(t * 31 + gi * 2.1) * 0.006;
+            gt.g.position.z = gt.bz + Math.cos(t * 27 + gi * 1.3) * 0.004;
+          } else if (gt.g.position.x !== gt.bx || gt.g.position.z !== gt.bz) {
+            gt.g.position.x = gt.bx; gt.g.position.z = gt.bz;
+          }
+        }
+      }
+
+      /* --- water shimmer: normalScale breathing (GFX owns offset) --- */
+      if (!inShip) {
+        for (var w = 0; w < cache.waters.length; w++) {
+          var wt = cache.waters[w];
+          if (wt.bx || wt.by) {
+            var k = fr ? 1 : 1 + Math.sin(t * 0.7 + wt.phase) * 0.18;
+            wt.mat.normalScale.set(wt.bx * k,
+              wt.by * (fr ? 1 : 1 + Math.cos(t * 0.55 + wt.phase) * 0.14));
+          }
+          if (wt.map && !rm) {
+            wt.map.offset.x = (t * 0.004 + wt.phase) % 1;
+            wt.map.offset.y = (t * 0.0027) % 1;
+          }
+        }
+      }
+
+      /* --- pad corner glow scale pulse (opacity/emissive untouched) --- */
+      if (!low && !inShip) {
+        for (var p = 0; p < cache.padGlows.length; p++) {
+          var pg = cache.padGlows[p];
+          var ps = pg.base * (fr ? 1 : 1 + Math.sin(t * 1.6 + pg.phase) * 0.06);
+          pg.sp.scale.set(ps, ps, 1);
+        }
+      }
+
+      /* --- secondary steam wisps, idle/cooldown only --- */
+      if (cache.wisps.length) {
+        var wispsOff = low || atmosphereOff() || inShip;
+        for (var vi = 0; vi < cache.wisps.length; vi++) {
+          var wp = cache.wisps[vi], vent = wp.vent;
+          var idle = !vent.state || vent.state === "idle" ||
+                     vent.state === "cooldown";
+          if (wispsOff || !idle) {
+            if (wp.sp.visible) { wp.sp.visible = false; wp.sp.material.opacity = 0; }
+            continue;
+          }
+          var cyc = (t / 3.4 + wp.phase) % 1;
+          var env = Math.sin(cyc * Math.PI);
+          wp.sp.visible = env > 0.02;
+          wp.sp.position.set(
+            vent.x + Math.sin(t * 0.4 + wp.phase * 9) * 0.18 * cyc,
+            0.16 + cyc * 0.75,
+            vent.z + Math.cos(t * 0.33 + wp.phase * 7) * 0.15 * cyc);
+          var ws = 0.35 + cyc * 0.5;
+          wp.sp.scale.set(ws, ws * 1.2, 1);
+          wp.sp.material.opacity = env * (fr ? 0.03 : 0.05);
+        }
+      }
+
+      /* --- ship: holo pulse / planet / atmosphere / own cables.
+             Rotation is W7 shipTick's job; only do it as a fallback. --- */
+      if (inShip || (cache.shipGroup && cache.shipGroup.visible)) {
+        if (cache.holo && cache.holo.material) {
+          var pulse = fr ? 1 : 1 + Math.sin(t * 1.4) * 0.1;
+          /* pulse dips BELOW base as often as above; cap at base so
+             the hologram never gets brighter than stock */
+          cache.holo.material.emissiveIntensity =
+            cache.holoBaseEI * Math.min(1, pulse);
+          if (!rm) {
+            var hs = 1 + Math.sin(t * 1.4 + 0.6) * 0.015;
+            cache.holo.scale.set(hs, hs, hs);
+          }
+          if (fallbacks.rotateShipOurselves && !rm)
+            cache.holo.rotation.y += dt * 0.6;
+        }
+        if (cache.planet && fallbacks.rotateShipOurselves && !rm)
+          cache.planet.rotation.y += dt * 0.008;
+        if (cache.ring && fallbacks.rotateShipOurselves && !rm)
+          cache.ring.rotation.y += dt * 0.7;
+        if (cache.atmo && cache.atmo.material) {
+          cache.atmo.material.opacity = cache.atmoBaseOp *
+            (fr ? 1 : 1 + Math.sin(t * 0.35) * 0.15);
+        }
+        if (!rm) {
+          for (var ci = 0; ci < cache.shipProps.length; ci++) {
+            var cp2 = cache.shipProps[ci];
+            cp2.g.rotation.z = Math.sin(t * 0.6 + cp2.phase) * 0.035;
+            cp2.g.rotation.x = Math.cos(t * 0.47 + cp2.phase) * 0.025;
+          }
+        }
+      }
+    } catch (e) {
+      if (window.console) console.error(e);
+      /* failsafe: a cosmetic fault must never leave a black overlay */
+      dipStage = 0;
+      if (fadeEl) fadeEl.style.opacity = "0";
+      setBars(false);
+    }
+  }
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    tick(now);
+  }
+  buildDom();
+  safe(function () { discover(performance.now()); });
+  requestAnimationFrame(loop);
+
+  function state() {
+    return {
+      version: VERSION,
+      gameState: gs(), map: curMap(),
+      quality: qualityCache,
+      reduceMotion: motionReduced(), flashReduce: flashReduced(),
+      discovered: {
+        lamps: cache.lamps.length,
+        waters: cache.waters.length,
+        signs: cache.signs.length,
+        gates: cache.gates.length,
+        padGlows: cache.padGlows.length,
+        steamVents: cache.ventCount,
+        wisps: cache.wisps.length,
+        holo: !!cache.holo, planet: !!cache.planet,
+        atmo: !!cache.atmo, ring: !!cache.ring,
+        stars: cache.stars, shipProps: cache.shipProps.length
+      },
+      fallbacks: {
+        shipViaW7: fallbacks.shipViaW7,
+        rotateShipOurselves: fallbacks.rotateShipOurselves,
+        gatesStructural: fallbacks.gatesStructural,
+        wispsSkipped: fallbacks.wispsSkipped
+      },
+      transition: {
+        last: lastTransition, dipStage: dipStage, dipPeak: dipPeak,
+        barsOn: barsOn,
+        fadeOpacity: fadeEl ? fadeEl.style.opacity : null,
+        pointerEvents: fadeEl ? "none" : null
+      },
+      refreshes: refreshes
+    };
+  }
+
+  window.DeadShiftW9ENV = {
+    version: VERSION,
+    state: state,
+    _test: { tick: tick, discover: discover, cache: cache }
+  };
+  return window.DeadShiftW9ENV;
+})();
+
 
 /* Start the render loop after DOMContentLoaded: the first frame pays
    shader compilation for the whole scene, and on software WebGL that
