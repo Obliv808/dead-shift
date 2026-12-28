@@ -711,7 +711,7 @@
       Batteries glow blue. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
-    <div class="version-tag" id="version-tag">WAVE 4 · BUILD 1.4.0 · PROTOCOL 3</div>
+    <div class="version-tag" id="version-tag">WAVE 5 · BUILD 1.5.0 · PROTOCOL 3</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -1365,7 +1365,8 @@ function defaultSave() {
            seals: [false, false, false], notes: [], ended: false, difficulty: "standard",
            xp: 0, title: "", contracts: [], map: "quarry", stationNotes: [], derelictNotes: [], tutorialDone: false,
            sightings: {}, endedAck: false,
-           career: { shifts: 0, extractions: 0, deaths: 0, downs: 0, revives: 0, loot: 0, bestDay: 1 } };
+           career: { shifts: 0, extractions: 0, deaths: 0, downs: 0, revives: 0, loot: 0, bestDay: 1 },
+           prestigeMode: "off", prestige: { station: 0, derelict: 0, badge: "" } };
 }
 function sanitizeSave(raw) {
   var s = defaultSave();
@@ -1406,6 +1407,12 @@ function sanitizeSave(raw) {
   }
   if (Array.isArray(raw.derelictNotes)) s.derelictNotes = raw.derelictNotes.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 6 && a.indexOf(n) === i; });
   s.tutorialDone = !!raw.tutorialDone;
+  if (raw.prestigeMode === "station" || raw.prestigeMode === "derelict") s.prestigeMode = raw.prestigeMode;
+  if (raw.prestige && typeof raw.prestige === "object") {
+    s.prestige.station = num(raw.prestige.station, 0, 999, 0);
+    s.prestige.derelict = num(raw.prestige.derelict, 0, 999, 0);
+    if (typeof raw.prestige.badge === "string") s.prestige.badge = raw.prestige.badge.slice(0, 48);
+  }
   s.endedAck = !!raw.endedAck;
   if (raw.career && typeof raw.career === "object") {
     ["shifts","extractions","deaths","downs","revives","loot"].forEach(function (k) {
@@ -1457,6 +1464,8 @@ function persistSettings() {
   try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
 }
 loadSettings();
+var flashReduceOn = false;
+try { flashReduceOn = !!JSON.parse(window.localStorage.getItem("deadShiftA11yV1") || "null").flashReduce; } catch (e) {}
 
 function applyVolumeSettings() {
   try {
@@ -1583,16 +1592,17 @@ function showTip(key, force) {
 }
 
 
-/* One day's tuning. Loot value growth (+22%/day on a ~$1,500 pool)
-   outpaces quota growth (+$150/day), so quota stays reachable even
-   as trips get riskier; the clock gains 30s every third day. */
+/* One day's tuning (Wave 5 QA rebalance): quota +$165/day vs loot
+   +11%/day, so quota keeps teeth into endless (Day 14 = 4 items,
+   Day 30 = 5) instead of collapsing to two idols forever. Day 1
+   is unchanged; the clock gains 30s every third day. */
 function dayConfig(day) {
   var d = Math.max(1, day);
   return {
     day: d,
-    quota: 500 + (d - 1) * 150,
+    quota: 500 + (d - 1) * 165,
     shiftLen: 360 + Math.min(120, Math.floor((d - 1) / 3) * 30),
-    valueMult: 1 + (d - 1) * 0.22,
+    valueMult: 1 + (d - 1) * 0.11,
     chaseSpeed: Math.min(6.3, 5.6 + (d - 1) * 0.08),
     patrolSpeed: Math.min(2.5, 2.0 + (d - 1) * 0.05),
     senseMult: 1 + Math.min(0.5, (d - 1) * 0.06),
@@ -3448,7 +3458,7 @@ function updateObjective() {
     obj.innerHTML = "BANK THE <b>" + held.map(function (it) { return it.name.toUpperCase(); }).join(" + ") +
       " ($" + heldValue + ")</b> ON THE EXTRACTION PAD";
   } else if (quotaMet) {
-    obj.innerHTML = "QUOTA MET — STAND ON THE PAD, <b>HOLD E TO EXTRACT</b>";
+    obj.innerHTML = "QUOTA MET — STAND ON THE PAD, <b>HOLD " + (window.__dsPadActive ? "X" : "E") + " TO EXTRACT</b>";
     showTip("extract");
   } else if (gateOpen) {
     obj.innerHTML = "DEEP CHAMBER OPEN — BEST LOOT IS <b>NORTH-EAST</b> · $" + bankedMoney + " / $" + QUOTA;
@@ -3463,7 +3473,7 @@ function updateObjective() {
     var seals = (save.seals || []).filter(Boolean).length;
     if (seals > 0 || save.day >= 2) {
       extra.innerHTML = "SEAL STONES <b>" + seals + " / 3</b>" +
-        (seals >= 3 ? " — FINALE UNLOCKED" : "");
+        (shiftCfg.prestige && shiftCfg.prestige.mode !== "off" ? " — ◆ PRESTIGE CONTRACT" : save.ended ? " — HEART SEALED" : seals >= 3 ? " — FINALE UNLOCKED" : "");
       extra.style.display = "";
     } else {
       extra.innerHTML = "";
@@ -3491,11 +3501,11 @@ function refreshHUD() {
   }
   el["carrying"].classList.toggle("show", !!(carrying || backpackItem));
   // gear readout: only what you actually own
-  var gear = ["✦ FLARES <b>" + X.flareCount() + "</b> · X"];
+  var gear = ["✦ FLARES <b>" + X.flareCount() + "</b> · " + (window.__dsPadActive ? "LB" : "X")];
   if (save.upgrades.stun) {
-    gear.push("⚡ STUN <b>" + stunCharges + "</b>" + (stunCooldown > 0 ? " <span class='spent'>(recharging)</span>" : " · G"));
+    gear.push("⚡ STUN <b>" + stunCharges + "</b>" + (stunCooldown > 0 ? " <span class='spent'>(recharging)</span>" : " · " + (window.__dsPadActive ? "RT" : "G")));
   }
-  if (save.medkits > 0) gear.push("✚ MEDKITS <b>" + save.medkits + "</b> · H");
+  if (save.medkits > 0) gear.push("✚ MEDKITS <b>" + save.medkits + "</b> · " + (window.__dsPadActive ? "D-UP" : "H"));
   if (save.upgrades.backpack) gear.push("▣ PACK <b>" + carriedCount() + "/2</b>");
   el["gear-hud"].innerHTML = gear.join("<br>");
   el["gear-hud"].classList.toggle("show", gear.length > 0);
@@ -3979,17 +3989,20 @@ function finishShift(won, titleHtml, reason) {
   if (won) {
     sfx("win");
     var bonus = overtime ? 0 : Math.floor(Math.max(0, SHIFT_LEN - missionElapsed())) * 2 * (shiftCfg.bonusMult || 1);
-    var payout = Math.round((bankedMoney + bonus) * (shiftCfg.payoutMult || 1));
+    var finaleBonus = shiftCfg.campaign && shiftCfg.campaign.finale && X.sealed()
+      ? 750 + 25 * shiftCfg.day : 0;
+    var payout = Math.round((bankedMoney + bonus + finaleBonus) * (shiftCfg.payoutMult || 1));
     var finishedDay = save.day;
     X.ending(true); X.commit();
-    save.bank += payout;
+    save.bank = Math.min(9999999, save.bank + payout);
     save.day += 1;
     persistSave();
     var next = shiftConfigFor(save.day, 1);
     var sealsDone = (save.seals || []).filter(Boolean).length;
     el["win-stats"].innerHTML = endShiftStats(
       "LOOT&nbsp; <b>$" + bankedMoney + "</b> · SPEED BONUS&nbsp; <b>$" + bonus + "</b>" +
-      (overtime ? " (overtime: no bonus)" : " ($2/sec to spare)") + "<br>" +
+      (overtime ? " (overtime: no bonus)" : " ($2/sec to spare)") +
+      (finaleBonus ? "<br>HEART SEALED BONUS&nbsp; <b>$" + finaleBonus + "</b>" : "") + "<br>" +
       "COMPANY PAYOUT&nbsp; <b>$" + payout + "</b> → BANK <b>$" + save.bank + "</b><br>" +
       "SEAL STONES&nbsp; <b>" + sealsDone + " / 3</b>" +
       (sealsDone >= 3 ? " — ALL RECOVERED" : "") + "<br>" +
@@ -4173,6 +4186,7 @@ function buyStoreItem(item) {
   if (mpActive()) mpGearChanged();
 }
 function showHQ() {
+  if (window.__dsEnsureGFX) window.__dsEnsureGFX();
   gameState = "hq";
   document.body.classList.remove("playing");
   hideOverlays();
@@ -4190,10 +4204,17 @@ function showHQ() {
 }
 var resetSaveArmed = false;
 function beginPlay(mode) {
+  if (window.__dsEnsureGFX) window.__dsEnsureGFX();
   lookMode = mode;
   var hintEl = document.getElementById("controls-hint");
   if (defaultControlsHint === null) defaultControlsHint = hintEl.innerHTML;
-  hintEl.innerHTML = mode === "drag"
+  hintEl.innerHTML = mode === "pad"
+    ? "<b>Left stick</b> move · <b>Right stick</b> look · <b>L3</b> sprint<br>" +
+      "<b>A</b> jump · <b>B</b> crouch · <b>Y</b> torch · <b>X</b> interact<br>" +
+      "<b>RT</b> stun · <b>RB</b> swap pack · <b>LB</b> flare · <b>LT</b> voice<br>" +
+      "<b>View</b> chat wheel · <b>R3</b> ping · <b>Hold X</b> revive / extract<br>" +
+      "<b>D-pad</b> medkit/sensor/decoy/med-gel · <b>Menu</b> pause"
+    : mode === "drag"
     ? "<b>WASD</b> move · <b>Hold mouse + drag</b> look<br>" +
       "<b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch · <b>F</b> flashlight · <b>E</b> interact<br>" +
       "<b>G</b>/click stun · <b>Q</b> swap pack · <b>H</b> medkit<br>" +
@@ -4519,6 +4540,7 @@ document.getElementById("play-btn").addEventListener("click", function () {
 document.getElementById("start-shift-btn").addEventListener("click", function () {
   resetGame();
   if (isTouch) beginPlay("touch");
+  else if (lookMode === "pad" || window.__dsPadActive) beginPlay("pad");
   else if (lookMode === "drag") beginPlay("drag");
   else requestLock(false);
 });
@@ -4541,8 +4563,8 @@ document.getElementById("reset-save-btn").addEventListener("click", function () 
   showHQ();
 });
 document.getElementById("resume-btn").addEventListener("click", function () {
-  if (mpActive() && (lookMode === "drag" || isTouch)) { resumeFromPause(); return; }
-  if (lookMode === "drag" || isTouch) beginPlay(lookMode);
+  if (mpActive() && (lookMode === "drag" || lookMode === "pad" || isTouch)) { resumeFromPause(); return; }
+  if (lookMode === "drag" || lookMode === "pad" || isTouch) beginPlay(lookMode);
   else requestLock(true);
 });
 document.getElementById("restart-btn").addEventListener("click", function () {
@@ -4680,6 +4702,7 @@ window.addEventListener("blur", function () { keys = {}; });
 
 /* Touch: joystick to move, drag right side to look, buttons for actions */
 var joy = { x: 0, y: 0, id: null };
+var padMove = { x: 0, y: 0 }, padSprint = false, padCrouch = false, padInteract = false;
 var touchSprint = false, touchCrouch = false;
 (function setupTouch() {
   var stick = document.getElementById("joystick");
@@ -5734,7 +5757,7 @@ function updateMonster(dt) {
         }
       }
     } else if (monster.state === "chase") {
-      var chaseSpeed = enraged ? dayCfg.chaseSpeed + 0.85 : dayCfg.chaseSpeed;   // faster than a walk, slower than a sprint (7.4), even enraged on late days
+      var chaseSpeed = Math.min(6.3, enraged ? dayCfg.chaseSpeed + 0.85 : dayCfg.chaseSpeed);   // capped AFTER enrage: never outruns a sprint (7.4)
       // Steer straight at you only when his body fits the whole leg
       // (seeing you over a crate is not a path through it), or when he
       // is close enough that a nudge puts him in swing range.
@@ -5879,7 +5902,7 @@ function animateMonster(dt, now) {
   p.eyeMat.emissiveIntensity = monster.state === "chase" ? 3.8 : 2.0 + monster.detection * 1.2;
   p.eyeGlow.material.color.setHex(eyeColor);
   p.eyeGlow.material.opacity = monster.state === "chase" ? 0.85 : 0.45 + monster.detection * 0.3;
-  if (overtime) p.lampMat.emissiveIntensity = 2.2 + Math.sin(now * 0.02) * 1.1;
+  if (overtime) p.lampMat.emissiveIntensity = flashReduceOn ? 2.2 : 2.2 + Math.sin(now * 0.02) * 1.1;
 }
 
 /* ---------------- The Auditor (second monster, Day 2+) ----------------
@@ -6514,12 +6537,12 @@ function updatePlayer(dt) {
   ensurePlayerNotEmbedded();   // safety net: never stay stuck in geometry
   var inputOff = localPaused || mp.chatOpen;
   var crouch = !inputOff && !localDowned &&
-    (keys["ControlLeft"] || keys["ControlRight"] || keys["KeyC"] || touchCrouch);
+    (keys["ControlLeft"] || keys["ControlRight"] || keys["KeyC"] || touchCrouch || padCrouch);
   var wantSprint = !inputOff && !localDowned &&
-    (keys["ShiftLeft"] || keys["ShiftRight"] || touchSprint) && !crouch;
+    (keys["ShiftLeft"] || keys["ShiftRight"] || touchSprint || padSprint) && !crouch;
 
-  var fwdIn = inputOff ? 0 : (keys["KeyW"] || keys["ArrowUp"] ? 1 : 0) - (keys["KeyS"] ? 1 : 0) - joy.y;
-  var sideIn = inputOff ? 0 : (keys["KeyD"] ? 1 : 0) - (keys["KeyA"] ? 1 : 0) + joy.x;
+  var fwdIn = inputOff ? 0 : (keys["KeyW"] || keys["ArrowUp"] ? 1 : 0) - (keys["KeyS"] ? 1 : 0) - joy.y - padMove.y;
+  var sideIn = inputOff ? 0 : (keys["KeyD"] ? 1 : 0) - (keys["KeyA"] ? 1 : 0) + joy.x + padMove.x;
   if (!inputOff && keys["ArrowLeft"]) player.yaw += 1.9 * dt;
   if (!inputOff && keys["ArrowRight"]) player.yaw -= 1.9 * dt;
   if (!inputOff && keys["ArrowDown"]) fwdIn -= 1;
@@ -6695,7 +6718,7 @@ function updatePlayer(dt) {
       toast("FLASHLIGHT DEAD — FIND A BATTERY", 3000);
     } else if (battery <= 25) {
       // dying-battery flicker
-      var flick = Math.random() > 0.22 ? (0.55 + Math.random() * 0.45) : 0.08;
+      var flick = flashReduceOn ? 0.78 : (Math.random() > 0.22 ? (0.55 + Math.random() * 0.45) : 0.08);
       flashlight.intensity = FLASH_INTENSITY * flick * (0.45 + battery / 25 * 0.55);
     } else {
       flashlight.intensity = FLASH_INTENSITY;
@@ -6706,7 +6729,7 @@ function updatePlayer(dt) {
 
   /* --- revive hold: stand by a downed teammate and hold E --- */
   reviveHoldId = null;
-  if (mpActive() && !localDowned && !inputOff && (keys["KeyE"] || touchExtractHold)) {
+  if (mpActive() && !localDowned && !inputOff && (keys["KeyE"] || touchExtractHold || padInteract)) {
     var reviveNear = nearestDownedTeammate(2.7);
     if (reviveNear) reviveHoldId = reviveNear.id;
   }
@@ -6715,7 +6738,7 @@ function updatePlayer(dt) {
      Solo: local. Co-op: the host runs it (every living miner must be
      on the pad); guests just report their hold and mirror the bar. */
   extractHoldLocal = !inputOff && !localDowned &&
-    (keys["KeyE"] || touchExtractHold) && onPad && player.grounded &&
+    (keys["KeyE"] || touchExtractHold || padInteract) && onPad && player.grounded &&
     !carrying && !backpackItem && !reviveHoldId;
   var holdingExtract = !mpActive() && extractHoldLocal;
   if (mpActive()) {
@@ -6855,8 +6878,8 @@ function animate(now) {
     gloveGroup.visible = (gameState === "playing" || gameState === "paused") && !localDead;
     if (stunArcTimer > 0) {
       stunArcTimer -= frameDt;
-      stunArc.material.opacity = Math.max(0, stunArcTimer / 0.28) * 0.95;
-      stunFlash.intensity = Math.max(0, stunArcTimer / 0.28) * 60;
+      stunArc.material.opacity = Math.max(0, stunArcTimer / 0.28) * (flashReduceOn ? 0.45 : 0.95);
+      stunFlash.intensity = Math.max(0, stunArcTimer / 0.28) * (flashReduceOn ? 12 : 60);
       if (stunArcTimer <= 0) { stunArc.visible = false; stunFlash.intensity = 0; }
     }
     else if (gameState === "paused" || gameState === "failed") { /* hold last frame pose */ }
@@ -6864,12 +6887,16 @@ function animate(now) {
     // loot idle animation: slow spin + breathing glow
     lootItems.forEach(function (item) {
       if (item.state !== "world") return;
+      if (gameState !== "playing" && gameState !== "paused") return;
+      if (Math.abs(item.group.position.x - player.pos.x) > 34 ||
+          Math.abs(item.group.position.z - player.pos.z) > 34) return;
       item.group.rotation.y += frameDt * 0.55;
       var pulse = 1 + Math.sin(now * 0.0028 + item.phase) * 0.06;
       item.group.scale.setScalar(pulse);
     });
     pickups.forEach(function (p) {
       if (!p.available) return;
+      if (gameState !== "playing" && gameState !== "paused") return;
       p.group.rotation.y += frameDt * 0.9;
       p.group.position.y = 0.05 + Math.sin(now * 0.003 + p.phase) * 0.05;
     });
@@ -6894,7 +6921,7 @@ function animate(now) {
     if (gameState === "playing" && auditor.active && !auditor.observed &&
         !(auditor.stunTimer > 0) && missionElapsed() >= AUDITOR_GRACE) {
       var aFlickDist = Math.hypot(auditor.pos.x - player.pos.x, auditor.pos.z - player.pos.z);
-      if (aFlickDist < 14 && Math.random() > 0.55) {
+      if (!flashReduceOn && aFlickDist < 14 && Math.random() > 0.55) {
         alarmLights.forEach(function (entry) {
           if (flickerLight && entry.light === flickerLight.light) return;
           entry.light.intensity = entry.intensity * (0.35 + Math.random() * 0.5);
@@ -6907,11 +6934,11 @@ function animate(now) {
     // damage vignette: hit flash, plus a pulse when health is low
     damageFlash = Math.max(0, damageFlash - frameDt * 1.6);
     var lowPulse = (gameState === "playing" && health <= 35 && health > 0)
-      ? 0.3 + Math.sin(now * 0.006) * 0.16 : 0;
-    el["damage-flash"].style.opacity = Math.max(damageFlash, lowPulse).toFixed(3);
+      ? (flashReduceOn ? 0.2 : 0.3 + Math.sin(now * 0.006) * 0.16) : 0;
+    el["damage-flash"].style.opacity = Math.min(flashReduceOn ? 0.3 : 1, Math.max(damageFlash, lowPulse)).toFixed(3);
     // overtime: alarm lights pulse red
     if (overtime && gameState === "playing") {
-      var pulseI = 0.72 + Math.abs(Math.sin(now * 0.004)) * 0.55;
+      var pulseI = flashReduceOn ? 1.0 : 0.72 + Math.abs(Math.sin(now * 0.004)) * 0.55;
       alarmLights.forEach(function (entry) {
         if (flickerLight && entry.light === flickerLight.light) return;
         entry.light.intensity = entry.intensity * pulseI;
@@ -6921,12 +6948,14 @@ function animate(now) {
     // faulty NE light flickers now and then
     if (flickerLight) {
       var n = Math.sin(now * 0.021) + Math.sin(now * 0.047 + 1.7);
-      var on = !(n > 1.55 && Math.random() > 0.35);
-      flickerLight.light.intensity = on ? flickerLight.base * (0.9 + Math.random() * 0.15) : 2;
-      flickerLight.glow.material.opacity = on ? 0.55 : 0.06;
+      var on = flashReduceOn || !(n > 1.55 && Math.random() > 0.35);
+      flickerLight.light.intensity = flashReduceOn ? flickerLight.base : (on ? flickerLight.base * (0.9 + Math.random() * 0.15) : 2);
+      flickerLight.glow.material.opacity = flashReduceOn ? 0.5 : (on ? 0.55 : 0.06);
     }
-    if (genLightMat) genLightMat.emissiveIntensity = (Math.sin(now * 0.004) > 0.2) ? 2.6 : 0.25;
-    // dust drifts down slowly and wraps
+    if (genLightMat) genLightMat.emissiveIntensity = flashReduceOn ? 1.35 : ((Math.sin(now * 0.004) > 0.2) ? 2.6 : 0.25);
+    // dust drifts down slowly and wraps (half-rate; LOW floor skips)
+    animate._dustTick = (animate._dustTick || 0) + 1;
+    if ((typeof GFX === "undefined" || GFX.quality() !== "low") && animate._dustTick % 2 === 0) {
     var pos = dust.geometry.attributes.position;
     for (var i = 0; i < pos.count; i++) {
       var y = pos.getY(i) - frameDt * 0.07;
@@ -6934,6 +6963,7 @@ function animate(now) {
       pos.setY(i, y);
     }
     pos.needsUpdate = true;
+    }
 
     /* Menu/lobby/HQ backdrops don't need 60fps; throttling the render
        there keeps the page responsive on weak GPUs. */
@@ -7876,6 +7906,7 @@ function hostStartShift() {
   refreshCrewHUD(true);
   // host drops in (click gesture = pointer lock allowed)
   if (isTouch) beginPlay("touch");
+  else if (lookMode === "pad" || window.__dsPadActive) beginPlay("pad");
   else if (lookMode === "drag") {
     beginPlay("drag");
   } else {
@@ -8567,6 +8598,7 @@ function guestApplySnapshot(snap) {
   });
   (snap.pickups || []).forEach(function (avail, i) {
     if (pickups[i] && pickups[i].available !== !!avail) {
+      if (pickups[i].kind === "seal" && pickups[i].available && !avail) pickups[i].taken = true;
       pickups[i].available = !!avail;
       pickups[i].group.visible = !!avail;
     }
@@ -8699,7 +8731,11 @@ function finishShiftMP(won, titleHtml, reason) {
   var elapsed = missionElapsed();
   var bonus = won && !overtime
     ? Math.floor(Math.max(0, SHIFT_LEN - elapsed)) * 2 * (shiftCfg.bonusMult || 1) : 0;
-  var payout = won ? Math.round((bankedMoney + bonus) * (shiftCfg.payoutMult || 1)) : 0;
+  var finaleBonus = won && shiftCfg.campaign && shiftCfg.campaign.finale && X.sealed()
+    ? 750 + 25 * shiftCfg.day : 0;
+  var crewN = Math.max(1, connectedCrew().length);
+  var payout = won ? Math.round((bankedMoney + bonus + finaleBonus) *
+    (shiftCfg.payoutMult || 1) / (1 + 0.35 * (crewN - 1))) : 0;
   // who gets paid: alive and extracted (living, or downed ON the pad);
   // dead and left-behind downed miners get nothing
   var paidIds = {};
@@ -8754,9 +8790,11 @@ function applyShiftEnd(won, titleHtml, reason, result) {
   var iGetPaid = won && result.paidIds && result.paidIds[mp.myId];
   var finishedDay = result.hostDay;
   if (won) {
-    X.ending(true); X.commit(); persistSave();
+    X.ending(true);
+    if (iGetPaid) X.commit();   /* dead/left-behind crew bank no seals */
+    persistSave();
     sfx("win");
-    if (iGetPaid) save.bank += result.payout;
+    if (iGetPaid) save.bank = Math.min(9999999, save.bank + result.payout);
     if (mpIsHost()) save.day += 1;   // only the host's day advances
     persistSave();
     var crewLines = (result.crew || []).map(function (c) {
@@ -10070,6 +10108,7 @@ var X = (function () {
     setDoors(c);
     heartSealed = false; finaleRage = false;
     sealPickups.forEach(function (p) {
+      p.taken = false;
       p.available = !c.seals[p.seal] && !!c.regions[SEAL_REGION[p.seal]]; p.group.visible = p.available;
     });
     altar.available = !!c.finale; altar.group.visible = altar.available;
@@ -10084,8 +10123,9 @@ var X = (function () {
     closeNote();
   }
   function sealTaken(p) {
-    var c = shiftCfg.campaign;
-    return !p.available && !c.seals[p.seal] && !!c.regions[SEAL_REGION[p.seal]];
+    /* Wave 5 QA fix: explicit taking only. Inferring from !available
+       granted seals on Station/Derelict, where seals are force-hidden. */
+    return !!p.taken;
   }
   function commit() {
     sealPickups.forEach(function (p) { if (sealTaken(p)) save.seals[p.seal] = true; });
@@ -10112,7 +10152,7 @@ var X = (function () {
   function take(p, entry) {
     if (!p || !p.available || (p.kind !== "seal" && p.kind !== "heart")) return;
     if (entry && Math.hypot(p.group.position.x - entry.pos.x, p.group.position.z - entry.pos.z) > 3.8) return;
-    p.available = false; p.group.visible = false;
+    p.available = false; p.group.visible = false; p.taken = true;
     sfx("pickup");
     if (p.kind === "seal") {
       var msg = "SEAL STONE RECOVERED — FINISH THE SHIFT TO KEEP IT";
@@ -10171,9 +10211,9 @@ var X = (function () {
     beasts.forEach(function (b) { animateBeast(b, gameState === "paused" ? 0 : dt, now); });
     if (noteTimer > 0) { noteTimer -= dt; if (noteTimer <= 0 || !playing) { noteTimer = 0; notePanel.classList.remove("show"); } }
     var p = 1 + Math.max(0, Math.sin(now * (heartSealed ? 0.012 : 0.0052))) * 0.09;
-    heartCore.scale.setScalar(p); heartMat.emissiveIntensity = heartSealed ? 2.4 : 0.6 + (p - 1) * 9;
-    heartLight.intensity = 5 + (p - 1) * 70;
-    runeMat.emissiveIntensity = 0.9 + Math.sin(now * 0.0017) * 0.45;
+    heartCore.scale.setScalar(p); heartMat.emissiveIntensity = flashReduceOn ? (heartSealed ? 1.7 : 0.9) : (heartSealed ? 2.4 : 0.6 + (p - 1) * 9);
+    heartLight.intensity = flashReduceOn ? 7 : 5 + (p - 1) * 70;
+    runeMat.emissiveIntensity = flashReduceOn ? 0.9 : 0.9 + Math.sin(now * 0.0017) * 0.45;
     NOTES.forEach(function (n) { n.group.visible = true; });
     // motes drift in the beam
     var lit = playing && flashlight.intensity > 0;
@@ -10953,7 +10993,7 @@ var GFX = (function () {
   /* ---------- quality ---------- */
   function applyQuality() {
     var dpr = window.devicePixelRatio || 1;
-    var ratio = QUALITY === "high" ? Math.min(dpr, 1.5) : QUALITY === "medium" ? Math.min(dpr, 1) : (softwareGL ? 0.45 : Math.min(dpr, 0.85));
+    var ratio = QUALITY === "high" ? Math.min(dpr, 1.5) : QUALITY === "medium" ? Math.min(dpr, 1) : (softwareGL ? 0.45 : Math.min(dpr, 0.72));
     renderer.setPixelRatio(ratio);
     renderer.setSize(window.innerWidth, window.innerHeight);
     var shadows = QUALITY !== "low";
@@ -11001,7 +11041,10 @@ var GFX = (function () {
   }
 
   /* ---------- set up ---------- */
+  var inited = false;
   function init() {
+    if (inited) return;
+    inited = true;
     buildShell();
     contactShadows();
     lamps();
@@ -11038,10 +11081,14 @@ var GFX = (function () {
     if (renderer.compileAsync) {
       try { renderer.compileAsync(scene, camera); } catch (e) { /* first frame pays it */ }
     }
-    window.addEventListener("resize", function () { applyQuality(); });
+    var resizeT = 0;
+    window.addEventListener("resize", function () {
+      clearTimeout(resizeT); resizeT = setTimeout(applyQuality, 160);
+    });
   }
   var last = 0;
   function render(now) {
+    if (!inited) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
     var dt = Math.min(0.1, (now - last) / 1000 || 0.016); last = now;
     coneUniforms.uTime.value = now * 0.001;
     updatePool(now);
@@ -11058,7 +11105,7 @@ var GFX = (function () {
     if (QUALITY === "low") { renderer.setRenderTarget(null); renderer.render(scene, camera); }
     else renderPost(now);
   }
-  return { init: init, render: render, dressCrew: dressCrew, quality: function () { return QUALITY; }, cycle: cycleQuality };
+  return { init: init, render: render, dressCrew: dressCrew, quality: function () { return QUALITY; }, cycle: cycleQuality, inited: function () { return inited; } };
 })();
 
 
@@ -11363,7 +11410,7 @@ var W1 = (function () {
       if (gameState !== "playing") { document.body.classList.remove("w1-lowhp"); return; }
       /* low HP: vignette, heartbeat, desaturation (not on LOW) */
       var low = health > 0 && health <= 35 && !localDead;
-      $("lowhp").style.opacity = low ? (0.45 + Math.sin(now * 0.006) * 0.25).toFixed(2) : "0";
+      $("lowhp").style.opacity = low ? (flashReduceOn ? "0.32" : (0.45 + Math.sin(now * 0.006) * 0.25).toFixed(2)) : "0";
       document.body.classList.toggle("w1-lowhp",
         low && typeof GFX !== "undefined" && GFX.quality() !== "low");
       /* heartbeat: low HP or a monster close/chasing */
@@ -11428,7 +11475,7 @@ var W1 = (function () {
         if (roll < 0.45) sfx("drip");
         else if (roll < 0.7) sfx("clang");
         else if (roll < 0.85) { sfx("buzz"); safe(function () {
-          alarmLights.forEach(function (e) { e.light.intensity = e.intensity * 0.4; });
+          if (!flashReduceOn) alarmLights.forEach(function (e) { e.light.intensity = e.intensity * 0.4; });
           setTimeout(function () { alarmLights.forEach(function (e) { e.light.intensity = e.intensity; }); }, 240);
         }); }
         else sfx("rumble");
@@ -11489,14 +11536,15 @@ var W2 = (function () {
                      apply: function (c) { c.hearMult *= 1.6; c.senseMult *= 1.15; } },
     heavy_air:     { name: "Heavy Air", pay: 1.20, desc: "Stamina drains 60% faster sprinting.",
                      apply: function (c) { c.staminaDrainMult *= 1.6; } },
-    flare_shortage:{ name: "Flare Shortage", pay: 1.15, desc: "One fewer flare this shift.",
+    flare_shortage:{ name: "Flare Shortage", pay: 1.05, desc: "One fewer flare this shift.",
                      apply: function (c) { c.flareDelta -= 1; } },
-    artifact_bounty:{ name: "Artifact Bounty", pay: 1.0, desc: "+$150 bonus for every artifact banked.",
-                     apply: function (c) { c.bonusType = "artifact"; c.bonusAmount = 150; } },
+    artifact_bounty:{ name: "Artifact Bounty", pay: 1.0, desc: "Bonus for every artifact banked (scales with the day, caps $300).",
+                     apply: function (c) { c.bonusType = "artifact";
+                       c.bonusAmount = Math.min(300, Math.round(75 * (c.valueMult || 1) / 5) * 5); } },
     rush_hour:     { name: "Rush Hour", pay: 1.40, desc: "Clock −20%, loot worth +10%.",
                      apply: function (c) { c.clockMult *= 0.8; c.valueMult *= 1.1; } },
-    long_shift:    { name: "The Long Shift", pay: 1.25, desc: "+2:00 on the clock, quota +30%.",
-                     apply: function (c) { c.clockAdd += 120; c.quotaMult *= 1.3; } },
+    long_shift:    { name: "The Long Shift", pay: 1.25, desc: "+1:30 on the clock, quota +35%.",
+                     apply: function (c) { c.clockAdd += 90; c.quotaMult *= 1.35; } },
     blood_money:   { name: "Blood Money", pay: 1.30, desc: "Damage taken +25%. The company pays for scars.",
                      apply: function (c) { c.damageMult *= 1.25; } },
     deep_survey:   { name: "Deep Survey", pay: 1.15, desc: "Loot +20%, monsters 8% faster.",
@@ -11691,9 +11739,10 @@ var W2 = (function () {
     if (xpCounted) return 0;
     xpCounted = true;
     var before = level();
-    /* Wave 3 balance: slower prestige tail, failures earn 40% (no fail-farming) */
-    var xp = 25 + (won ? 65 : 0) + Math.min(60, Math.floor(bankedMoney / 12)) +
-      shiftCfg.day * 5 + (shiftCfg.contracts || []).length * 10;
+    /* Wave 5 QA balance: ~76 XP Day 1 win, Lv2 after Day 2, max ~Day 20;
+       failures earn 40% (no fail-farming) */
+    var xp = 15 + (won ? 40 : 0) + Math.min(30, Math.floor(bankedMoney / 25)) +
+      (shiftCfg.contracts || []).length * 5;
     xp = Math.round(xp * (shiftCfg.difficulty === "nightmare" ? 1.3 :
                           shiftCfg.difficulty === "rookie" ? 0.8 : 1) * (won ? 1 : 0.4));
     save.xp = (save.xp || 0) + xp;
@@ -11733,7 +11782,8 @@ var W2 = (function () {
   var baseApplyEnd = applyShiftEnd;
   applyShiftEnd = function (won, titleHtml, reason, result) {
     baseApplyEnd(won, titleHtml, reason, result);
-    appendStats(won, awardXP(won));
+    var paid = !!(won && result && result.paidIds && result.paidIds[mp.myId]);
+    appendStats(won, awardXP(paid));   /* unpaid crew earn fail-rate XP */
   };
 
   /* ---------- selection UI (HQ + lobby) ---------- */
@@ -12060,9 +12110,9 @@ var W2 = (function () {
       var gear = el["gear-hud"];
       var extra = [];
       if (save.upgrades.sensor)
-        extra.push("◉ SENSOR <b>" + (sensor.on ? Math.ceil(sensor.charge) + "%" : "OFF") + "</b> · R");
-      if (save.upgrades.decoy) extra.push("♪ DECOY <b>" + decoyCharges + "</b> · Z");
-      if ((save.upgrades.medgel | 0) > 0) extra.push("✚ MED-GEL <b>" + save.upgrades.medgel + "</b> · J");
+        extra.push("◉ SENSOR <b>" + (sensor.on ? Math.ceil(sensor.charge) + "%" : "OFF") + "</b> · " + (window.__dsPadActive ? "D-DOWN" : "R"));
+      if (save.upgrades.decoy) extra.push("♪ DECOY <b>" + decoyCharges + "</b> · " + (window.__dsPadActive ? "D-LEFT" : "Z"));
+      if ((save.upgrades.medgel | 0) > 0) extra.push("✚ MED-GEL <b>" + save.upgrades.medgel + "</b> · " + (window.__dsPadActive ? "D-RIGHT" : "J"));
       if (voice.on) extra.push("🎙 VOICE <b>" + (voice.muted ? "MUTED" : voice.openMic ? "OPEN" : "B = TALK") + "</b>");
       if (extra.length) {
         gear.innerHTML += "<br>" + extra.join("<br>");
@@ -12127,7 +12177,8 @@ var W2 = (function () {
     if (!target) { twin.group.position.copy(twin.pos); return; }
     twin.yaw = Math.atan2(-(target.pos.x - twin.pos.x), -(target.pos.z - twin.pos.z));
     if (!twin.observed) {
-      if (bestD < 1.7 && twin.cooldown <= 0) {
+      if (bestD < 1.7 && twin.cooldown <= 0 && !entryOnPad(target) &&
+          Math.hypot(twin.pos.x - PAD.x, twin.pos.z - PAD.z) >= 3.0) {
         twin.windup += dt;
         if (twin.windup >= 0.35) {
           twin.windup = 0; twin.cooldown = 6;
@@ -12494,7 +12545,7 @@ var W2 = (function () {
       var dx = entry.pos.x - player.pos.x, dz = entry.pos.z - player.pos.z;
       var dist = Math.hypot(dx, dz);
       var g = Math.max(0, 1 - dist / 26);
-      n.gain.gain.value = g * g * 1.4;
+      n.gain.gain.value = g * g * 1.4 * (n.userVol === undefined ? 1 : n.userVol) * (window.__dsVoiceMaster === undefined ? 1 : window.__dsVoiceMaster);
       if (n.pan && dist > 0.5) {
         var rel = Math.atan2(dx, dz) - player.yaw;
         n.pan.pan.value = Math.max(-0.85, Math.min(0.85, Math.sin(rel)));
@@ -12704,13 +12755,8 @@ var W2 = (function () {
   }, 50);
 
   /* warm shaders during menu idle to cut first-drop hitch */
-  safe(function () {
-    setTimeout(function () {
-      if (!softwareGL && renderer && renderer.compile) {
-        try { renderer.compile(scene, camera); } catch (e) {}
-      }
-    }, 2500);
-  });
+  /* Wave 5: GFX.init already compileAsyncs; a second synchronous
+     renderer.compile here was a guaranteed menu hitch. Removed. */
 
   safe(function () {
     var v = $("version-tag");
@@ -12731,7 +12777,12 @@ var W2 = (function () {
 })();
 
 
-GFX.init();
+/* Wave 5 perf: graphics dressing is the biggest boot long-task.
+   Defer it to idle so the start screen is interactive first; HQ /
+   shift start force it synchronously if idle hasn't run yet. */
+window.__dsEnsureGFX = function () { try { GFX.init(); } catch (e) { if (window.console) console.error(e); } };
+if (window.requestIdleCallback) requestIdleCallback(window.__dsEnsureGFX, { timeout: 2500 });
+else setTimeout(window.__dsEnsureGFX, 900);
 wireSettingsUI();
 applyFov();
 applyVolumeSettings();
@@ -12758,7 +12809,7 @@ var W3 = (function () {
       desc: "The original mine. Seal Stones, the Hollows, the Reliquary — the campaign lives here.",
       payout: 1.0 },
     station: { id: "station", name: "Research Station 09", tag: "RESEARCH STATION 09",
-      desc: "Sterile labs, flooded hydroponics, cryo vaults. +15% payout. The Surgeon and the Static work this floor.",
+      desc: "Sterile labs, flooded hydroponics, cryo vaults. +15% payout, +5% quota. The Surgeon and the Static work this floor.",
       payout: 1.15 },
     derelict: { id: "derelict", name: "The Derelict", tag: "THE DERELICT",
       desc: "A rusted salvage hulk: flooded lower decks, cargo bay, sealed vault. +25% payout, +10% quota. The Hush and the Static nest here.",
@@ -13797,7 +13848,8 @@ var W3 = (function () {
     var speed = target.e.downed ? 6.0
       : 3.6 + Math.min(2.0, (100 - target.e.hp) / 50);
     speed *= (shiftCfg.speedMult || 1);
-    if (dist < 1.75 && b.cooldown <= 0) {
+    if (dist < 1.75 && b.cooldown <= 0 && !entryOnPad(target.e) &&
+        Math.hypot(b.pos.x - PAD.x, b.pos.z - PAD.z) >= 3.0) {
       b.windup += dt; b.speed = 0;
       b.yaw = Math.atan2(-(tp.x - b.pos.x), -(tp.z - b.pos.z));
       if (b.windup >= 0.4) {
@@ -13852,7 +13904,8 @@ var W3 = (function () {
       if (d < bestD) { bestD = d; target = e; }
     });
     if (!target) { b.speed = 0; placeMonster(b); return; }
-    if (bestD < 1.7 && b.cooldown <= 0) {
+    if (bestD < 1.7 && b.cooldown <= 0 && !entryOnPad(target) &&
+        Math.hypot(b.pos.x - PAD.x, b.pos.z - PAD.z) >= 3.0) {
       b.windup += dt; b.speed = 0;
       if (b.windup >= 0.3) {
         b.windup = 0; b.cooldown = 6;
@@ -13862,7 +13915,7 @@ var W3 = (function () {
       }
     } else {
       b.windup = 0;
-      var speed = (bestD > 16 ? 7.2 : bestD > 8 ? 5.6 : 4.4) * (shiftCfg.speedMult || 1);
+      var speed = Math.min(6.8, (bestD > 16 ? 6.4 : bestD > 8 ? 5.6 : 4.4) * (shiftCfg.speedMult || 1));
       moveToward(b, target.pos.x, target.pos.z, speed, dt);
     }
     placeMonster(b);
@@ -13897,12 +13950,12 @@ var W3 = (function () {
       b.m.body.position.y = moving ? Math.abs(Math.cos(b.anim)) * 0.05 : 0;
       b.m.head.rotation.z = Math.sin(now * 0.0007) * 0.12;
     } else {
-      var glitch = b.observed || b.stunTimer > 0;
+      var glitch = !flashReduceOn && (b.observed || b.stunTimer > 0);
       b.m.body.position.x = glitch ? (Math.random() - 0.5) * 0.05 : 0;
       b.m.head.rotation.z = glitch ? (Math.random() - 0.5) * 0.35 : Math.sin(now * 0.002) * 0.06;
       b.m.armL.rotation.x = moving ? -0.9 + s * 0.4 : -0.35;
       b.m.armR.rotation.x = b.windup > 0 ? -2.4 : (moving ? -0.9 - s * 0.4 : -0.35);
-      staticTex.offset.set(Math.random(), Math.random());
+      if (!flashReduceOn) staticTex.offset.set(Math.random(), Math.random());
     }
     if (b.stunTimer > 0) b.m.body.rotation.z = Math.sin(now * 0.03) * 0.06;
     else b.m.body.rotation.z = 0;
@@ -14117,11 +14170,11 @@ var W3 = (function () {
     if (cfg.campaign && cfg.campaign.finale) mapId = "quarry";
     cfg.mapId = mapId;
     if (mapId === "station") {
-      cfg.payoutMult = (cfg.payoutMult || 1) * MAPS.station.payout;
+      cfg.payoutMult = Math.min(2.5, (cfg.payoutMult || 1) * MAPS.station.payout);
       cfg.quota = Math.round(cfg.quota * 1.05 / 5) * 5;
     }
     if (mapId === "derelict") {
-      cfg.payoutMult = (cfg.payoutMult || 1) * MAPS.derelict.payout;
+      cfg.payoutMult = Math.min(2.5, (cfg.payoutMult || 1) * MAPS.derelict.payout);
       cfg.quota = Math.round(cfg.quota * 1.10 / 5) * 5;
     }
     return cfg;
@@ -14709,6 +14762,8 @@ var W4 = (function () {
       "max-width:440px;text-align:center;line-height:1.6}.w4-crash-card h3{color:#ff8a5c;letter-spacing:.14em}" +
       ".w4-dim{opacity:.6;font-size:12px}" +
       "body.w4-flash-reduce #damage-flash{transition:opacity .35s}" +
+      "body.w4-flash-reduce #hud-timer-wrap.overtime #hud-timer,body.w4-flash-reduce #hud-timer-wrap.urgent #hud-timer,body.w4-flash-reduce .meter.low .meter-bar{animation:none!important}" +
+      "body.w4-flash-reduce #lowhp{transition:opacity .4s}" +
       "#danger .w4-shape{font-size:15px;margin-right:6px}";
     document.head.appendChild(style);
   });
@@ -15004,7 +15059,7 @@ var W4 = (function () {
       "<b>hold E</b> to extract. Payout buys gear. Every day is harder. Fail and you " +
       "keep bank + gear, but the day's loot is gone.</p>" +
       "<h4>LOCATIONS</h4><p><b>The Quarry</b> — the campaign: Seal Stones, the Hollows, " +
-      "the Reliquary, the Heart. <b>Research Station 09</b> — +15% payout, the Surgeon " +
+      "the Reliquary, the Heart. <b>Research Station 09</b> — +15% payout, +5% quota, the Surgeon " +
       "and the Static. <b>The Derelict</b> — +25% payout, +10% quota, flooded decks, " +
       "the Hush and the Static. The finale always runs in the Quarry.</p>" +
       "<h4>EVERY HAZARD HAS A RULE</h4><p>Foreman: sight, sound, light — break line of " +
@@ -15040,7 +15095,7 @@ var W4 = (function () {
       "fail stingers, crash guard that preserves your save.</p>" +
       "<h4>WAVE 3 · BUILD 1.3.0 — SECOND SHIFT</h4><p>Research Station 09, the " +
       "Surgeon, the Static, HQ evidence board, station field notes.</p>" +
-      "<h4>WAVE 2 · BUILD 1.2.0 — THE REPLAYABILITY ENGINE</h4><p>Career levels, " +
+      "<h4>WAVE 5 · BUILD 1.5.0 — LAUNCH POLISH</h4><p>Gamepad support, full flash-reduction gating, prestige contracts after the ending, per-player voice volume + mic test, ending stats, performance floor.</p><h4>WAVE 2 · BUILD 1.2.0 — THE REPLAYABILITY ENGINE</h4><p>Career levels, " +
       "contracts, difficulty, motion sensor, decoy, med-gel, Twin Auditor, voice.</p>" +
       "<h4>WAVE 1 · BUILD 1.1.0</h4><p>Presentation pass: atmosphere, adaptive " +
       "music, game feel. Before that: the Quarry, HQ/store, east wing, the Auditor, " +
@@ -15056,7 +15111,7 @@ var W4 = (function () {
     openPanel("<h2>ACCESSIBILITY + KEYS</h2>" +
       "<div class='w4-row'><span>Audio captions (monster direction + events)</span>" +
       "<button type='button' id='w4-cap'>" + (a11y.captions ? "ON" : "OFF") + "</button></div>" +
-      "<div class='w4-row'><span>Reduce flashing (damage/stun/alarm)</span>" +
+      "<div class='w4-row'><span>Reduce flashing (Auditor/stun/alarm/strobes)</span>" +
       "<button type='button' id='w4-flash'>" + (a11y.flashReduce ? "ON" : "OFF") + "</button></div>" +
       "<div class='w4-row'><span>Shape-coded danger warnings (not colour-only)</span>" +
       "<button type='button' id='w4-shape'>" + (a11y.shapeDanger ? "ON" : "OFF") + "</button></div>" +
@@ -15193,7 +15248,7 @@ var W4 = (function () {
 
   /* ---------- flash reduction + shape-coded danger ---------- */
   function applyFlashSetting() {
-    document.body.classList.toggle("w4-flash-reduce", a11y.flashReduce);
+    document.body.classList.toggle("w4-flash-reduce", a11y.flashReduce); flashReduceOn = !!a11y.flashReduce;
   }
   applyFlashSetting();
   var SHAPES = [["FOREMAN", "▲"], ["AUDITOR", "■"], ["HUSH", "●"], ["MOTH", "◆"],
@@ -15286,6 +15341,834 @@ var W4 = (function () {
     eventLog: eventLog, showCrash: showCrash };
   return window.DeadShiftW4;
 })();
+
+
+/* =====================================================================
+   WAVE 5 — LAUNCH POLISH (protocol 3 unchanged, additive)
+   Gamepad, full flash-reduction gating, prestige contracts after the
+   ending, voice polish, ending stats, performance floor.
+   Local/host-config only: prestige rides cfg + crew rec.w5 (additive,
+   unknown fields ignored by older protocol-3 clients).
+   ===================================================================== */
+var W5 = (function () {
+  var VERSION = "WAVE 5 · BUILD 1.5.0 · PROTOCOL 3";
+  function $(id) { return document.getElementById(id); }
+  function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
+  function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function roman(n) {
+    var t = [[1000,"M"],[900,"CM"],[500,"D"],[400,"CD"],[100,"C"],[90,"XC"],[50,"L"],[40,"XL"],[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]], out = "";
+    n = Math.max(1, Math.min(3999, n | 0));
+    t.forEach(function (p) { while (n >= p[0]) { out += p[1]; n -= p[0]; } });
+    return out;
+  }
+
+  /* ---------- persisted pad + voice prefs (own keys, additive) ---------- */
+  var PAD_KEY = "deadShiftPadV1", VOICE_KEY = "deadShiftVoiceV1";
+  var padPrefs = { sens: 1.0, deadzone: 0.16, invertY: false, rumble: true };
+  var voicePrefs = { master: 1.0, users: {} };
+  try {
+    var rp = JSON.parse(window.localStorage.getItem(PAD_KEY) || "null");
+    if (rp) {
+      if (typeof rp.sens === "number") padPrefs.sens = clamp(rp.sens, 0.4, 2.2);
+      if (typeof rp.deadzone === "number") padPrefs.deadzone = clamp(rp.deadzone, 0.05, 0.35);
+      padPrefs.invertY = !!rp.invertY; padPrefs.rumble = rp.rumble !== false;
+    }
+    var rv = JSON.parse(window.localStorage.getItem(VOICE_KEY) || "null");
+    if (rv) {
+      if (typeof rv.master === "number") voicePrefs.master = clamp(rv.master, 0, 1.5);
+      if (rv.users && typeof rv.users === "object") voicePrefs.users = rv.users;
+    }
+  } catch (e) {}
+  function persistPad() { try { window.localStorage.setItem(PAD_KEY, JSON.stringify(padPrefs)); } catch (e) {} }
+  function persistVoice() { try { window.localStorage.setItem(VOICE_KEY, JSON.stringify(voicePrefs)); } catch (e) {} }
+  window.__dsVoiceMaster = voicePrefs.master;
+  function userVol(name) {
+    var v = voicePrefs.users[String(name || "").toLowerCase()];
+    return typeof v === "number" ? clamp(v, 0, 1.5) : 1;
+  }
+  function setUserVol(name, v) {
+    voicePrefs.users[String(name || "").toLowerCase()] = clamp(v, 0, 1.5);
+    persistVoice(); applyVoiceVolumes();
+  }
+
+  /* ---------- CSS ---------- */
+  safe(function () {
+    var style = document.createElement("style");
+    style.textContent =
+      ".w5-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:8px 0}" +
+      ".w5-card{text-align:left;padding:10px 12px;background:#171208;border:1px solid #4a3a18;color:#f0e2c4;cursor:pointer;font:inherit;min-width:210px;flex:1}" +
+      ".w5-card.on{border-color:#ffb52e;box-shadow:0 0 0 1px #ffb52e inset;background:#2a1e08}" +
+      ".w5-card:disabled{opacity:.65;cursor:default}.w5-card b{letter-spacing:.08em;color:#ffb52e}" +
+      ".w5-card span{display:block;font-size:12px;opacity:.85;margin-top:3px;line-height:1.45}" +
+      ".w5-badge{display:inline-block;border:2px solid #ffb52e;color:#ffb52e;padding:2px 10px;letter-spacing:.18em;font-weight:800;transform:rotate(-2deg);margin:6px 0}" +
+      ".w5-stats{margin-top:12px;border-top:1px solid rgba(255,181,46,.35);padding-top:10px;line-height:1.65}" +
+      ".w5-stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:7px;margin:8px 0}" +
+      ".w5-stats-grid div{background:rgba(255,181,46,.07);border:1px solid rgba(255,181,46,.22);padding:7px 9px}" +
+      ".w5-stats-grid small{display:block;letter-spacing:.16em;font-size:10px;color:#b8a888}" +
+      ".w5-stats-grid b{font-size:17px;color:#fff3d6}" +
+      "#w5-wheel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:45;display:none;" +
+      "background:rgba(8,10,12,.92);border:1px solid rgba(255,181,46,.65);padding:16px 20px;min-width:min(420px,88vw);text-align:center;color:#f2ead8}" +
+      "#w5-wheel.show{display:block}#w5-wheel h4{margin:0 0 10px;letter-spacing:.22em;color:#ffb52e;font-size:12px}" +
+      "#w5-wheel .opts{display:grid;grid-template-columns:1fr 1fr;gap:6px}" +
+      "#w5-wheel .opt{padding:9px 10px;border:1px solid rgba(255,255,255,.16);font-size:13px}" +
+      "#w5-wheel .opt.sel{border-color:#ffb52e;background:rgba(255,181,46,.18);color:#fff}" +
+      "#w5-wheel small{display:block;margin-top:10px;opacity:.7}" +
+      ".w5-voice-row{display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap;margin:5px 0;font-size:12.5px}" +
+      ".w5-voice-row input[type=range]{width:130px}.w5-meter{display:inline-block;width:130px;height:9px;background:rgba(255,255,255,.12);vertical-align:middle}" +
+      ".w5-meter i{display:block;height:100%;width:0;background:#2effa8}" +
+      ".crew-hud-row .w5-vlvl{display:inline-block;width:34px;height:6px;background:rgba(255,255,255,.14);flex:none;vertical-align:middle}" +
+      ".crew-hud-row .w5-vlvl i{display:block;height:100%;width:0;background:#2effa8}" +
+      ".crew-hud-row.speaking .nm{color:#2effa8}" +
+      "body.ds-pad #prompt .key{border-radius:50%;min-width:28px;text-align:center}" +
+      ".w5-pad-note{font-size:12px;opacity:.8;text-align:center;margin:4px 0}";
+    document.head.appendChild(style);
+  });
+
+  /* =====================================================================
+     GAMEPAD
+     Standard mapping: LS move · RS look · L3 sprint · A jump · B crouch
+     X interact/hold · Y torch · LB flare · RB swap · LT voice PTT
+     RT stun · R3 ping · D-pad medkit/sensor/decoy/med-gel
+     View chat wheel · Menu pause. Menus: D-pad/stick focus, A confirm.
+     Movement speeds/tuning are untouched — pad feeds the same inputs.
+     ===================================================================== */
+  var pad = { index: null, id: "", active: false, prev: [], wheel: false, wheelSel: 0,
+              menuAt: 0, lastSeen: 0 };
+  window.__dsPadActive = false;
+  var WHEEL = [
+    { label: "◈ On my way", text: "On my way." },
+    { label: "⚠ Monster here!", text: "Monster here — watch out!" },
+    { label: "◆ Loot here", text: "Loot here." },
+    { label: "✚ Need healing", text: "I need healing." },
+    { label: "⬢ Quota — to the pad", text: "Quota met — everyone to the pad!" },
+    { label: "◉ Stay quiet / dark", text: "Stay quiet. Lights out." },
+    { label: "◎ Ping this spot", ping: true },
+    { label: "✕ Cancel", cancel: true }
+  ];
+  var wheelEl = document.createElement("div");
+  wheelEl.id = "w5-wheel";
+  wheelEl.innerHTML = "<h4>CREW COMMS — RELEASE VIEW TO SEND</h4><div class='opts'>" +
+    WHEEL.map(function (o, i) { return "<div class='opt' data-i='" + i + "'>" + esc(o.label) + "</div>"; }).join("") +
+    "</div><small>Right stick / D-pad to choose</small>";
+  document.body.appendChild(wheelEl);
+
+  function setPadActive(on) {
+    pad.active = !!on; window.__dsPadActive = pad.active;
+    document.body.classList.toggle("ds-pad", pad.active);
+    if (pad.active) {
+      lookMode = "pad";
+      var hint = $("controls-hint");
+      if (hint && gameState === "playing") {
+        hint.innerHTML = "<b>Left stick</b> move · <b>Right stick</b> look · <b>L3</b> sprint<br>" +
+          "<b>A</b> jump · <b>B</b> crouch · <b>Y</b> torch · <b>X</b> interact<br>" +
+          "<b>RT</b> stun · <b>RB</b> swap pack · <b>LB</b> flare · <b>LT</b> voice<br>" +
+          "<b>View</b> chat wheel · <b>R3</b> ping · <b>Hold X</b> revive / extract<br>" +
+          "<b>D-pad</b> medkit/sensor/decoy/med-gel · <b>Menu</b> pause";
+      }
+    }
+    updateGlyphs();
+  }
+  function updateGlyphs() {
+    safe(function () {
+      var key = document.querySelector("#prompt .key");
+      if (key) key.textContent = pad.active ? "X" : "E";
+      var carry = $("carrying");
+      if (carry && pad.active) carry.innerHTML = "◆ CARRYING<small>Take it to the extraction pad · X to drop</small>";
+    });
+  }
+  window.addEventListener("gamepadconnected", function (e) {
+    pad.index = e.gamepad.index; pad.id = e.gamepad.id || "Gamepad";
+    setPadActive(true);
+    toast("🎮 GAMEPAD CONNECTED — LEFT STICK MOVE · RIGHT STICK LOOK · MENU PAUSES", 4200);
+    rumble(0.25, 90);
+  });
+  window.addEventListener("gamepaddisconnected", function (e) {
+    if (pad.index === e.gamepad.index) {
+      pad.index = null; padMove.x = 0; padMove.y = 0;
+      padSprint = padCrouch = padInteract = false;
+      setPadActive(false);
+      toast("🎮 GAMEPAD DISCONNECTED — KEYBOARD / MOUSE READY", 3200);
+    }
+  });
+  ["keydown", "mousedown"].forEach(function (ev) {
+    window.addEventListener(ev, function (e) {
+      if (e.isTrusted === false) return;
+      if (pad.active && gameState !== "playing") setPadActive(false);
+      else if (pad.active && ev === "keydown") { /* keyboard in shift: keep pad, glyphs stay */ }
+    }, true);
+  });
+  function rumble(strength, ms) {
+    if (!padPrefs.rumble || pad.index === null || !navigator.getGamepads) return;
+    safe(function () {
+      var gp = navigator.getGamepads()[pad.index];
+      var act = gp && (gp.vibrationActuator || (gp.hapticActuators && gp.hapticActuators[0]));
+      if (act && act.playEffect) act.playEffect("dual-rumble", {
+        duration: ms || 120, strongMagnitude: clamp(strength, 0, 1),
+        weakMagnitude: clamp(strength * 0.6, 0, 1) });
+      else if (act && act.pulse) act.pulse(clamp(strength, 0, 1), ms || 120);
+    });
+  }
+  function axis(v) {
+    var dz = padPrefs.deadzone, a = Math.abs(v || 0);
+    if (a <= dz) return 0;
+    return Math.sign(v) * Math.min(1, (a - dz) / (1 - dz));
+  }
+  function curve(v) { return Math.sign(v) * Math.pow(Math.abs(v), 1.35); }
+  function press(gp, i) {
+    var b = gp.buttons[i], down = !!(b && (b.pressed || b.value > 0.45));
+    var was = !!pad.prev[i]; pad.prev[i] = down;
+    return down && !was;
+  }
+  function held(gp, i) { var b = gp.buttons[i]; return !!(b && (b.pressed || b.value > 0.35)); }
+  function keyTap(code) {
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: code, key: code, bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent("keyup", { code: code, key: code, bubbles: true }));
+  }
+  function wheelShow(on) {
+    pad.wheel = !!on;
+    wheelEl.classList.toggle("show", pad.wheel);
+    if (pad.wheel) wheelPaint();
+  }
+  function wheelPaint() {
+    wheelEl.querySelectorAll(".opt").forEach(function (el, i) {
+      el.classList.toggle("sel", i === pad.wheelSel);
+    });
+  }
+  function wheelSend() {
+    var o = WHEEL[pad.wheelSel];
+    wheelShow(false);
+    if (!o || o.cancel || !mpActive()) {
+      if (o && !o.cancel && !mpActive()) toast("CHAT WHEEL NEEDS A CREW ROOM", 2200);
+      return;
+    }
+    if (o.ping) { sendPing(); return; }
+    chatLine(mp.name || "You", o.text, false, save.suit);
+    if (mpIsHost()) mpBroadcast({ t: "event", kind: "chat", name: mp.name, text: o.text, suit: save.suit });
+    else mpSendToHost({ t: "chat", text: o.text });
+  }
+  function menuNav(gp, now) {
+    if (gameState === "playing" && !localPaused) return;
+    if (now < pad.menuAt) return;
+    var dx = axis(gp.axes[0]) + (held(gp, 15) ? 1 : 0) - (held(gp, 14) ? 1 : 0);
+    var dy = axis(gp.axes[1]) + (held(gp, 13) ? 1 : 0) - (held(gp, 12) ? 1 : 0);
+    if (Math.abs(dx) < 0.55 && Math.abs(dy) < 0.55) return;
+    pad.menuAt = now + 190;
+    var els = Array.prototype.slice.call(document.querySelectorAll(
+      ".overlay:not(.hidden) button:not(:disabled), .overlay:not(.hidden) input, #w4-panel.show button"))
+      .filter(function (el) { return el.offsetParent !== null; });
+    if (!els.length) return;
+    var i = els.indexOf(document.activeElement);
+    var step = (Math.abs(dy) >= Math.abs(dx) ? Math.sign(dy) : Math.sign(dx)) || 1;
+    i = i < 0 ? 0 : (i + step + els.length) % els.length;
+    els[i].focus();
+    safe(function () { els[i].scrollIntoView({ block: "nearest" }); });
+  }
+  var padLast = performance.now();
+  function padTick() {
+    requestAnimationFrame(padTick);
+    var now = performance.now();
+    var dt = Math.min(0.05, (now - padLast) / 1000); padLast = now;
+    if (!navigator.getGamepads) return;
+    var gp = null;
+    safe(function () {
+      var list = navigator.getGamepads();
+      if (pad.index !== null && list[pad.index]) gp = list[pad.index];
+      else for (var i = 0; i < list.length; i++) if (list[i] && list[i].connected) { gp = list[i]; pad.index = i; break; }
+    });
+    if (!gp) return;
+    var anyBtn = gp.buttons.some(function (b) { return b && (b.pressed || b.value > 0.2); });
+    var anyAxis = gp.axes.some(function (a) { return Math.abs(a) > 0.35; });
+    if ((anyBtn || anyAxis) && !pad.active) setPadActive(true);
+    if (!pad.active) return;
+    pad.lastSeen = now;
+
+    var playing = gameState === "playing" && !localPaused && !mp.chatOpen;
+    /* sticks */
+    if (playing && !pad.wheel) {
+      padMove.x = curve(axis(gp.axes[0])); padMove.y = curve(axis(gp.axes[1]));
+      var lx = curve(axis(gp.axes[2])), ly = curve(axis(gp.axes[3]));
+      if (lx || ly) {
+        player.yaw -= lx * 2.65 * padPrefs.sens * dt;
+        player.pitch = clamp(player.pitch - ly * 1.85 * padPrefs.sens * dt * (padPrefs.invertY ? -1 : 1), -1.45, 1.45);
+      }
+    } else { padMove.x = 0; padMove.y = 0; }
+    padSprint = playing && held(gp, 10);
+    padCrouch = playing && held(gp, 1);
+    padInteract = playing && held(gp, 2);
+
+    /* chat wheel (View / Back, button 8) */
+    if (playing && press(gp, 8)) wheelShow(true);
+    if (pad.wheel) {
+      var wx = axis(gp.axes[2]), wy = axis(gp.axes[3]);
+      if (Math.hypot(wx, wy) > 0.45) {
+        var ang = Math.atan2(wy, wx);
+        var idx = Math.round(((ang + Math.PI) / (Math.PI * 2)) * WHEEL.length) % WHEEL.length;
+        if (idx !== pad.wheelSel) { pad.wheelSel = idx; wheelPaint(); }
+      }
+      if (press(gp, 15)) { pad.wheelSel = (pad.wheelSel + 1) % WHEEL.length; wheelPaint(); }
+      if (press(gp, 14)) { pad.wheelSel = (pad.wheelSel + WHEEL.length - 1) % WHEEL.length; wheelPaint(); }
+      if (press(gp, 13)) { pad.wheelSel = (pad.wheelSel + 2) % WHEEL.length; wheelPaint(); }
+      if (press(gp, 12)) { pad.wheelSel = (pad.wheelSel + WHEEL.length - 2) % WHEEL.length; wheelPaint(); }
+      if (!held(gp, 8)) wheelSend();
+      /* consume other buttons while wheel is up */
+      [0,1,2,3,4,5,6,7,9,10,11].forEach(function (i) { press(gp, i); });
+      return;
+    }
+
+    if (playing) {
+      if (press(gp, 0)) jumpQueued = true;                       /* A */
+      if (press(gp, 2)) interact();                              /* X */
+      if (press(gp, 3) && !localDead) { setFlashlight(!flashOn); sfx("click"); showTip("torch"); } /* Y */
+      if (press(gp, 4)) { X.throwFlare(); showTip("flare"); }    /* LB */
+      if (press(gp, 5)) swapCarried();                           /* RB */
+      if (press(gp, 7)) useStunDevice();                         /* RT */
+      if (press(gp, 11) && mpActive()) sendPing();               /* R3 */
+      if (press(gp, 12)) useStockedMedkit();                     /* D-up */
+      if (press(gp, 13)) keyTap("KeyR");                         /* D-down sensor */
+      if (press(gp, 14)) keyTap("KeyZ");                         /* D-left decoy */
+      if (press(gp, 15)) keyTap("KeyJ");                         /* D-right med-gel */
+      /* LT voice push-to-talk (mirrors B key) */
+      safe(function () {
+        var v = window.DeadShiftW2 && window.DeadShiftW2.voice;
+        if (v && v.on) {
+          var ptt = held(gp, 6);
+          if (v.ptt !== ptt) {
+            v.ptt = ptt;
+            if (v.stream) v.stream.getAudioTracks().forEach(function (t) {
+              t.enabled = v.on && !v.muted && (v.openMic || v.ptt);
+            });
+          }
+        }
+      });
+    } else {
+      menuNav(gp, now);
+      if (press(gp, 0)) {                                        /* A confirm */
+        var el = document.activeElement;
+        if (el && el.tagName === "BUTTON" && !el.disabled) el.click();
+        else if (gameState === "menu") { var pb = $("play-btn"); if (pb) pb.click(); }
+        else if (gameState === "hq") { var sb = $("start-shift-btn"); if (sb && sb.style.display !== "none") sb.click(); }
+      }
+      [2,3,4,5,7,11,12,13,14,15].forEach(function (i) { press(gp, i); });
+    }
+    if (press(gp, 9)) {                                          /* Menu pause/resume */
+      if (gameState === "playing" && !localPaused) pauseGame();
+      else if (localPaused || gameState === "paused") {
+        var rb = $("resume-btn"); if (rb) rb.click();
+      }
+    }
+    if (press(gp, 1) && !playing && (localPaused || gameState === "paused")) {
+      var rb2 = $("resume-btn"); if (rb2) rb2.click();
+    }
+    updateGlyphs();
+  }
+  requestAnimationFrame(padTick);
+  /* damage rumble (cosmetic, gated by pref) */
+  safe(function () {
+    var baseDamage = damagePlayer;
+    damagePlayer = function (amount, fromX, fromZ, cause) {
+      var before = health;
+      baseDamage(amount, fromX, fromZ, cause);
+      if (health < before) rumble(clamp(amount / 40, 0.25, 0.9), 160);
+    };
+  });
+
+  /* =====================================================================
+     PRESTIGE CONTRACTS (post-ending endless, station + derelict)
+     ===================================================================== */
+  function prestigeUnlocked() { return !!save.ended; }
+  function prestigeSelection() {
+    if (mpIsGuest()) return mp.hostPrestige || { mode: "off", tier: 0 };
+    if (!prestigeUnlocked()) return { mode: "off", tier: 0 };
+    var mode = save.prestigeMode;
+    if (mode !== "station" && mode !== "derelict") return { mode: "off", tier: 0 };
+    return { mode: mode, tier: (save.prestige[mode] | 0) + 1 };
+  }
+  function badgeText() {
+    if (!save.prestige) return "";
+    var total = (save.prestige.station | 0) + (save.prestige.derelict | 0);
+    return total > 0 ? "◆ PRESTIGE " + roman(total) : "";
+  }
+  var baseShiftCfg5 = shiftConfigFor;
+  shiftConfigFor = function (day, crewSize) {
+    var cfg = baseShiftCfg5(day, crewSize);
+    var sel = prestigeSelection();
+    cfg.prestige = sel;
+    if (sel.mode !== "off" && !(cfg.campaign && cfg.campaign.finale)) {
+      var t = sel.tier;
+      cfg.mapId = sel.mode;
+      cfg.quota = Math.round(cfg.quota * (1.12 + Math.min(0.28, (t - 1) * 0.04)) / 5) * 5;
+      cfg.shiftLen = Math.max(180, cfg.shiftLen - Math.min(60, 15 + (t - 1) * 10));
+      cfg.payoutMult = Math.round(Math.min(2.6, (cfg.payoutMult || 1) * (1.35 + Math.min(0.35, (t - 1) * 0.05))) * 100) / 100;
+      cfg.damageMult = (cfg.damageMult || 1) * (1 + Math.min(0.32, 0.08 + (t - 1) * 0.04));
+      cfg.speedMult = (cfg.speedMult || 1) * (1 + Math.min(0.12, 0.03 + (t - 1) * 0.015));
+      cfg.chaseSpeed = Math.min(6.7, cfg.chaseSpeed * (1 + Math.min(0.1, 0.025 + (t - 1) * 0.012)));
+      cfg.senseMult *= 1.12; cfg.hearMult *= 1.12;
+      cfg.lampScale = Math.min(cfg.lampScale || 1, 0.7);
+      cfg.batteryDrainMult = (cfg.batteryDrainMult || 1) * 1.15;
+      cfg.twinAuditor = true;
+      cfg.prestigeRoster = sel.mode === "station"
+        ? ["Foreman", "Auditor", "Twin Auditor", "Surgeon", "Static"]
+        : ["Foreman", "Auditor", "Twin Auditor", "Hush", "Moth", "Static"];
+    }
+    return cfg;
+  };
+  var prestigeCounted = false;
+  var baseReset5 = resetGame;
+  resetGame = function (opts) {
+    prestigeCounted = false;
+    baseReset5(opts);
+    safe(function () {
+      var sel = shiftCfg.prestige || prestigeSelection();
+      if (!sel || sel.mode === "off") return;
+      /* harder roster, host-simulated through existing snapshots */
+      var w3 = window.DeadShiftW3;
+      if (w3) {
+        if (w3.static) { w3.static.active = true; w3.static.group.visible = true; }
+        if (sel.mode === "station" && w3.surgeon) {
+          w3.surgeon.active = true; w3.surgeon.group.visible = true;
+        } else if (sel.mode === "derelict" && w3.surgeon) {
+          w3.surgeon.active = false; w3.surgeon.group.visible = false;
+        }
+      }
+      if (sel.mode === "derelict") {
+        X.beasts.forEach(function (b) { b.active = true; b.group.visible = true; });
+      }
+      if (typeof auditor !== "undefined" && auditor) {
+        auditor.active = true; auditor.group.visible = true;
+      }
+      var twin = window.DeadShiftW2 && window.DeadShiftW2.twin;
+      if (twin) { twin.active = true; if (twin.group) twin.group.visible = true; }
+    });
+  };
+  function prestigeHTML(editable) {
+    if (!prestigeUnlocked() && !mpIsGuest()) {
+      return '<div class="hq-section">— PRESTIGE CONTRACTS —</div>' +
+        '<div class="w5-pad-note">🔒 Locked. Seal the Heart, then the company offers ' +
+        'endless prestige work on the Station and the Derelict.</div>';
+    }
+    var sel = prestigeSelection();
+    var st = save.prestige.station | 0, de = save.prestige.derelict | 0;
+    var badge = badgeText();
+    function card(mode, title, desc, done) {
+      var on = sel.mode === mode;
+      return '<button type="button" class="w5-card' + (on ? " on" : "") + '" data-w5prestige="' + mode + '"' +
+        (editable ? "" : " disabled") + '><b>' + title + (on ? " ✓" : "") + '</b><span>' + desc +
+        '<br>Completed: ' + done + ' · Next tier: ' + roman(done + 1) + '</span></button>';
+    }
+    return '<div class="hq-section">— PRESTIGE CONTRACTS · ENDLESS —</div>' +
+      (badge ? '<div style="text-align:center"><span class="w5-badge">' + esc(badge) + '</span></div>' : "") +
+      '<div class="w5-row">' +
+      '<button type="button" class="w5-card' + (sel.mode === "off" ? " on" : "") + '" data-w5prestige="off"' +
+        (editable ? "" : " disabled") + '><b>STANDARD SHIFT' + (sel.mode === "off" ? " ✓" : "") + '</b>' +
+        '<span>Normal endless shifts on the picked location.</span></button>' +
+      card("station", "STATION PRESTIGE",
+        "Research Station 09. Full roster: Surgeon + Static + Twin Auditors. Quota +, clock −, payout ×~1.35+.", st) +
+      card("derelict", "DERELICT PRESTIGE",
+        "The Derelict. Full roster: Hush + Moth + Static + Twin Auditors. Quota +, clock −, payout ×~1.35+.", de) +
+      '</div><div class="w5-pad-note">' +
+      (editable ? "Prestige forces its location and roster. Each extraction raises that tier and your badge."
+                : "Host picks prestige. Your own tier/badge advance when you extract paid.") + '</div>';
+  }
+  function wirePrestige(root) {
+    root.querySelectorAll("[data-w5prestige]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (mpIsGuest()) return;
+        var mode = btn.getAttribute("data-w5prestige");
+        save.prestigeMode = mode;
+        if (mode === "station" || mode === "derelict") save.map = mode;
+        persistSave(); sfx("click");
+        if (!mpActive() && gameState !== "playing") resetGame();
+        if (mpIsHost()) mpBroadcast({ t: "crew", crew: crewSummary() });
+        if (gameState === "hq") renderHQ();
+        if (mpActive()) renderLobby();
+        refreshStartProgress();
+      });
+    });
+  }
+  function injectPrestige(hostId, beforeEl, editable) {
+    var host = $(hostId);
+    if (!host) {
+      if (!beforeEl || !beforeEl.parentNode) return;
+      host = document.createElement("div"); host.id = hostId;
+      beforeEl.parentNode.insertBefore(host, beforeEl);
+    }
+    host.innerHTML = prestigeHTML(editable);
+    wirePrestige(host);
+  }
+  /* prestige + badge ride crew summary (additive rec.w5) */
+  var baseCrewSummary5 = crewSummary;
+  crewSummary = function () {
+    var list = baseCrewSummary5();
+    list.forEach(function (rec) {
+      var e = crewEntryById(rec.id);
+      if (!e) return;
+      rec.w5 = { badge: e.isLocal ? badgeText() : (e.prestigeBadge || "") };
+      if (e.isHost) rec.w5.prestige = prestigeSelection();
+    });
+    return list;
+  };
+  var baseGuestCrew5 = guestApplyCrewSummary;
+  guestApplyCrewSummary = function (summary) {
+    baseGuestCrew5(summary);
+    safe(function () {
+      (summary || []).forEach(function (rec) {
+        var e = crewEntryById(rec.id);
+        if (e && rec.w5) e.prestigeBadge = String(rec.w5.badge || "").slice(0, 48);
+        if (rec.w5 && rec.w5.prestige) {
+          var m = rec.w5.prestige.mode;
+          mp.hostPrestige = (m === "station" || m === "derelict")
+            ? { mode: m, tier: clamp(rec.w5.prestige.tier | 0, 1, 999) } : { mode: "off", tier: 0 };
+        }
+      });
+      if (gameState === "lobby" || mp.state === "lobby") renderLobby();
+      if (gameState === "hq") renderHQ();
+    });
+  };
+
+  /* ---------- ending stats polish + prestige completion ---------- */
+  function careerStatsHTML(won) {
+    var c = save.career || {};
+    var notes = (save.notes.length) + (save.stationNotes.length) + (save.derelictNotes.length);
+    var sel = shiftCfg.prestige || { mode: "off", tier: 0 };
+    var cells = [
+      ["CAREER LEVEL", window.DeadShiftW2 ? window.DeadShiftW2.level() : 1],
+      ["SHIFTS", c.shifts || 0], ["EXTRACTIONS", c.extractions || 0],
+      ["CAREER LOOT", "$" + (c.loot || 0)],
+      ["SEAL STONES", save.seals.filter(Boolean).length + " / 3"],
+      ["FIELD NOTES", notes + " / 20"],
+      ["BANK", "$" + save.bank],
+      ["PRESTIGE", ((save.prestige.station | 0) + (save.prestige.derelict | 0)) + " cleared"]
+    ];
+    var head = "";
+    if (won && shiftCfg.campaign && shiftCfg.campaign.finale) {
+      head = '<div class="w5-badge">◆ CASE CLOSED — THE HEART IS STILL</div>' +
+        '<div>Prestige contracts are now open at HQ: endless Station + Derelict runs, full rosters, rising tiers.</div>';
+    } else if (won && sel.mode !== "off") {
+      head = '<div class="w5-badge">' + esc(badgeText() || "◆ PRESTIGE") + '</div>' +
+        '<div>' + (sel.mode === "station" ? "Station" : "Derelict") + ' Prestige ' + roman(sel.tier) +
+        ' cleared. Next tier is already on the board.</div>';
+    }
+    return '<div class="w5-stats">' + head +
+      '<div class="w5-stats-grid">' + cells.map(function (x) {
+        return "<div><small>" + x[0] + "</small><b>" + esc(x[1]) + "</b></div>";
+      }).join("") + "</div></div>";
+  }
+  function finishPolish(won, paid) {
+    safe(function () {
+      var sel = shiftCfg.prestige || { mode: "off", tier: 0 };
+      if (won && paid && sel.mode !== "off" && !prestigeCounted) {
+        prestigeCounted = true;
+        save.prestige[sel.mode] = (save.prestige[sel.mode] | 0) + 1;
+        save.prestige.badge = badgeText();
+        save.xp = (save.xp || 0) + 40 + Math.min(60, sel.tier * 10);
+        persistSave();
+        setTimeout(function () {
+          toast("◆ PRESTIGE " + roman((save.prestige.station | 0) + (save.prestige.derelict | 0)) +
+            " — BADGE UPDATED", 4600);
+          rumble(0.5, 220);
+        }, 1400);
+      }
+      var stats = $(won ? "win-stats" : "fail-stats");
+      if (stats && !stats.querySelector(".w5-stats")) {
+        var div = document.createElement("div");
+        div.innerHTML = careerStatsHTML(won);
+        stats.appendChild(div.firstChild);
+      }
+    });
+  }
+  var baseFinish5 = finishShift;
+  finishShift = function (won, titleHtml, reason) {
+    var was = payoutApplied;
+    baseFinish5(won, titleHtml, reason);
+    if (!was && payoutApplied && !mpActive()) finishPolish(won, won);
+  };
+  var baseApplyEnd5 = applyShiftEnd;
+  applyShiftEnd = function (won, titleHtml, reason, result) {
+    baseApplyEnd5(won, titleHtml, reason, result);
+    var paid = !!(won && result && result.paidIds && result.paidIds[mp.myId]);
+    finishPolish(won, paid);
+  };
+
+  /* =====================================================================
+     VOICE POLISH: per-player volume, activity levels, mic test
+     ===================================================================== */
+  function applyVoiceVolumes() {
+    window.__dsVoiceMaster = voicePrefs.master;
+    safe(function () {
+      var v = window.DeadShiftW2 && window.DeadShiftW2.voice;
+      if (!v) return;
+      Object.keys(v.nodes).forEach(function (key) {
+        var n = v.nodes[key];
+        var e = crewEntryById(n.entryId || key);
+        n.userVol = userVol(e ? e.name : key);
+      });
+    });
+  }
+  function rmsOf(analyser) {
+    if (!analyser) return 0;
+    var d = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteTimeDomainData(d);
+    var s = 0;
+    for (var i = 0; i < d.length; i++) { var w = (d[i] - 128) / 128; s += w * w; }
+    return Math.sqrt(s / d.length);
+  }
+  var micTest = { stream: null, analyser: null, timer: 0 };
+  function micTestStop() {
+    if (micTest.timer) clearInterval(micTest.timer);
+    micTest.timer = 0;
+    if (micTest.stream) micTest.stream.getTracks().forEach(function (t) { t.stop(); });
+    micTest.stream = null; micTest.analyser = null;
+    document.querySelectorAll(".w5-mic-meter i").forEach(function (i) { i.style.width = "0"; });
+    document.querySelectorAll(".w5-mic-status").forEach(function (el) {
+      el.textContent = "Mic test stopped.";
+    });
+  }
+  function micTestStart() {
+    ensureAudio();
+    var v = window.DeadShiftW2 && window.DeadShiftW2.voice;
+    function meterLoop(getRms, label) {
+      if (micTest.timer) clearInterval(micTest.timer);
+      document.querySelectorAll(".w5-mic-status").forEach(function (el) { el.textContent = label; });
+      micTest.timer = setInterval(function () {
+        var lvl = clamp(getRms() * 320, 0, 100);
+        document.querySelectorAll(".w5-mic-meter i").forEach(function (i) {
+          i.style.width = lvl.toFixed(0) + "%";
+          i.style.background = lvl > 78 ? "#ff5a3c" : lvl > 8 ? "#2effa8" : "#ffb52e";
+        });
+      }, 80);
+    }
+    if (v && v.on && v.analyser) {
+      meterLoop(function () { return rmsOf(v.analyser); },
+        "Testing live mic — speak. " + (v.openMic ? "Open mic." : "Hold B / LT to talk."));
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      document.querySelectorAll(".w5-mic-status").forEach(function (el) {
+        el.textContent = "Mic unavailable in this browser.";
+      });
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      .then(function (stream) {
+        micTest.stream = stream;
+        var src = audioCtx.createMediaStreamSource(stream);
+        micTest.analyser = audioCtx.createAnalyser();
+        micTest.analyser.fftSize = 512;
+        src.connect(micTest.analyser); /* analyser only: no echo loopback */
+        meterLoop(function () { return rmsOf(micTest.analyser); },
+          "Mic test live — speak. Nothing is transmitted.");
+      })
+      .catch(function () {
+        document.querySelectorAll(".w5-mic-status").forEach(function (el) {
+          el.textContent = "Mic blocked or denied — check browser permission.";
+        });
+      });
+  }
+  function voicePanelHTML() {
+    var crew = mpActive() ? connectedCrew().filter(function (e) { return !e.isLocal; }) : [];
+    var html = '<div class="hq-section">— VOICE —</div>' +
+      '<div class="w5-voice-row"><label>Crew voice volume</label>' +
+      '<input type="range" class="w5-voice-master" min="0" max="150" value="' + Math.round(voicePrefs.master * 100) + '">' +
+      '<span class="w5-voice-master-val">' + Math.round(voicePrefs.master * 100) + '%</span></div>';
+    if (crew.length) {
+      html += crew.map(function (e) {
+        return '<div class="w5-voice-row"><label>' + esc(e.name) + '</label>' +
+          '<input type="range" class="w5-voice-user" data-name="' + esc(e.name) + '" min="0" max="150" value="' +
+          Math.round(userVol(e.name) * 100) + '"><span>' + Math.round(userVol(e.name) * 100) + '%</span></div>';
+      }).join("");
+    } else {
+      html += '<div class="w5-pad-note">Per-player sliders appear here for each crew member in a room.</div>';
+    }
+    html += '<div class="w5-voice-row"><button type="button" class="mp-btn secondary w5-mic-test">🎙 MIC TEST</button>' +
+      '<button type="button" class="mp-btn secondary w5-mic-stop">STOP</button>' +
+      '<span class="w5-meter w5-mic-meter"><i></i></span>' +
+      '<span class="w5-mic-status">Test your mic level before clocking in.</span></div>';
+    return html;
+  }
+  function wireVoicePanel(root) {
+    root.querySelectorAll(".w5-voice-master").forEach(function (el) {
+      el.addEventListener("input", function () {
+        voicePrefs.master = Number(el.value) / 100;
+        persistVoice(); applyVoiceVolumes();
+        root.querySelectorAll(".w5-voice-master-val").forEach(function (s) {
+          s.textContent = el.value + "%";
+        });
+      });
+    });
+    root.querySelectorAll(".w5-voice-user").forEach(function (el) {
+      el.addEventListener("input", function () {
+        setUserVol(el.getAttribute("data-name"), Number(el.value) / 100);
+        if (el.nextSibling) el.nextSibling.textContent = el.value + "%";
+      });
+    });
+    root.querySelectorAll(".w5-mic-test").forEach(function (el) {
+      el.addEventListener("click", micTestStart);
+    });
+    root.querySelectorAll(".w5-mic-stop").forEach(function (el) {
+      el.addEventListener("click", micTestStop);
+    });
+  }
+  /* crew HUD voice activity (level bars + speaking highlight) */
+  setInterval(function () {
+    safe(function () {
+      applyVoiceVolumes();
+      var hud = $("crew-hud");
+      if (!hud || !mpActive()) return;
+      var v = window.DeadShiftW2 && window.DeadShiftW2.voice;
+      var rows = hud.querySelectorAll(".crew-hud-row");
+      connectedCrew().forEach(function (entry, i) {
+        var row = rows[i]; if (!row) return;
+        var lvl = 0;
+        if (v && entry.isLocal && v.analyser) lvl = rmsOf(v.analyser);
+        else if (v) {
+          Object.keys(v.nodes).forEach(function (key) {
+            var n = v.nodes[key];
+            if ((n.entryId || key) === entry.id) lvl = rmsOf(n.analyser);
+          });
+        }
+        var speaking = lvl > 0.04;
+        entry.speaking = speaking;
+        row.classList.toggle("speaking", speaking);
+        var bar = row.querySelector(".w5-vlvl");
+        if (!bar) {
+          bar = document.createElement("span");
+          bar.className = "w5-vlvl"; bar.innerHTML = "<i></i>";
+          bar.title = "Voice activity";
+          row.appendChild(bar);
+        }
+        bar.firstChild.style.width = clamp(lvl * 320, 0, 100).toFixed(0) + "%";
+        var nm = row.querySelector(".nm");
+        if (nm && entry.prestigeBadge && nm.textContent.indexOf("◆") < 0)
+          nm.textContent += " " + entry.prestigeBadge;
+      });
+      /* flash-reduction restore: never leave lights dimmed by a flicker */
+      if (flashReduceOn) {
+        alarmLights.forEach(function (entry) {
+          if (!overtime) entry.light.intensity = entry.intensity;
+        });
+        if (flashOn && battery > 25 && gameState === "playing")
+          flashlight.intensity = FLASH_INTENSITY;
+        if (stunFlash && stunFlash.intensity > 12) stunFlash.intensity = 12;
+      }
+    });
+  }, 110);
+
+  /* ---------- settings rows: pad + voice ---------- */
+  safe(function () {
+    var panel = $("pause-settings");
+    if (!panel || $("w5-settings")) return;
+    var host = document.createElement("div");
+    host.id = "w5-settings";
+    host.innerHTML =
+      '<div class="sp-title">— GAMEPAD —</div>' +
+      '<div class="setting-row"><label>Pad look sensitivity</label>' +
+      '<input type="range" id="w5-pad-sens" min="40" max="220" value="' + Math.round(padPrefs.sens * 100) + '">' +
+      '<span class="val" id="w5-pad-sens-val">' + padPrefs.sens.toFixed(1) + '×</span></div>' +
+      '<div class="setting-row"><label>Stick deadzone</label>' +
+      '<input type="range" id="w5-pad-dz" min="5" max="35" value="' + Math.round(padPrefs.deadzone * 100) + '">' +
+      '<span class="val" id="w5-pad-dz-val">' + Math.round(padPrefs.deadzone * 100) + '%</span></div>' +
+      '<div class="setting-row"><label>Invert pad Y</label>' +
+      '<button type="button" class="setting-toggle" id="w5-pad-invert">' + (padPrefs.invertY ? "ON" : "OFF") + '</button></div>' +
+      '<div class="setting-row"><label>Pad rumble</label>' +
+      '<button type="button" class="setting-toggle" id="w5-pad-rumble">' + (padPrefs.rumble ? "ON" : "OFF") + '</button></div>' +
+      '<div class="w5-pad-note">LS move · RS look · L3 sprint · A jump · B crouch · X interact · Y torch · RT stun · LB flare · LT voice · View chat wheel</div>' +
+      '<div id="w5-voice-settings"></div>';
+    panel.appendChild(host);
+    $("w5-voice-settings").innerHTML = voicePanelHTML();
+    wireVoicePanel(host);
+    $("w5-pad-sens").addEventListener("input", function () {
+      padPrefs.sens = Number(this.value) / 100; persistPad();
+      $("w5-pad-sens-val").textContent = padPrefs.sens.toFixed(1) + "×";
+    });
+    $("w5-pad-dz").addEventListener("input", function () {
+      padPrefs.deadzone = Number(this.value) / 100; persistPad();
+      $("w5-pad-dz-val").textContent = this.value + "%";
+    });
+    $("w5-pad-invert").addEventListener("click", function () {
+      padPrefs.invertY = !padPrefs.invertY; persistPad();
+      this.textContent = padPrefs.invertY ? "ON" : "OFF";
+      this.classList.toggle("on", padPrefs.invertY);
+    });
+    $("w5-pad-rumble").addEventListener("click", function () {
+      padPrefs.rumble = !padPrefs.rumble; persistPad();
+      this.textContent = padPrefs.rumble ? "ON" : "OFF";
+      this.classList.toggle("on", padPrefs.rumble);
+      if (padPrefs.rumble) rumble(0.4, 140);
+    });
+  });
+
+  /* ---------- HQ / lobby injection ---------- */
+  var baseRenderHQ5 = renderHQ;
+  renderHQ = function () {
+    baseRenderHQ5();
+    safe(function () {
+      injectPrestige("w5-prestige-hq", $("store-grid"), !mpIsGuest());
+      var vp = $("w5-voice-hq");
+      if (!vp) {
+        vp = document.createElement("div"); vp.id = "w5-voice-hq";
+        var anchor = $("reset-save-btn");
+        if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(vp, anchor);
+      }
+      vp.innerHTML = voicePanelHTML();
+      wireVoicePanel(vp);
+    });
+  };
+  var baseRenderLobby5 = renderLobby;
+  renderLobby = function () {
+    baseRenderLobby5();
+    safe(function () {
+      injectPrestige("w5-prestige-lobby", $("lobby-note"), mpIsHost());
+      var vp = $("w5-voice-lobby");
+      if (!vp) {
+        vp = document.createElement("div"); vp.id = "w5-voice-lobby";
+        var note = $("lobby-note");
+        if (note && note.parentNode) note.parentNode.insertBefore(vp, note);
+      }
+      vp.innerHTML = voicePanelHTML();
+      wireVoicePanel(vp);
+      /* prestige badges in lobby rows */
+      var rows = $("lobby-crew").querySelectorAll(".crew-row");
+      connectedCrew().forEach(function (entry, i) {
+        var b = entry.isLocal ? badgeText() : entry.prestigeBadge;
+        if (b && rows[i]) {
+          var nm = rows[i].querySelector(".crew-name");
+          if (nm && nm.textContent.indexOf("◆") < 0) nm.textContent += " · " + b;
+        }
+      });
+    });
+  };
+  var baseBegin5 = beginPlay;
+  beginPlay = function (mode) {
+    baseBegin5(mode);
+    safe(function () {
+      var sel = shiftCfg.prestige;
+      if (sel && sel.mode !== "off") {
+        $("intro-contract").innerHTML += " · ◆ " +
+          (sel.mode === "station" ? "STATION" : "DERELICT") + " PRESTIGE " + roman(sel.tier);
+        setTimeout(function () {
+          toast("◆ PRESTIGE " + roman(sel.tier) + " — FULL ROSTER. " +
+            (sel.roster || shiftCfg.prestigeRoster || []).join(" · ").toUpperCase(), 5200);
+        }, 500);
+      }
+      if (pad.active) updateGlyphs();
+    });
+  };
+
+  safe(function () {
+    var v = $("version-tag");
+    if (v) v.textContent = VERSION;
+    if (gameState !== "playing") resetGame();
+    refreshStartProgress();
+  });
+  window.DeadShiftW5 = { version: VERSION, pad: pad, padPrefs: padPrefs,
+    voicePrefs: voicePrefs, prestigeSelection: prestigeSelection,
+    badgeText: badgeText, micTestStart: micTestStart, micTestStop: micTestStop,
+    _test: { axis: axis, roman: roman, wheel: WHEEL, userVol: userVol,
+             setUserVol: setUserVol, prestigeHTML: prestigeHTML } };
+  return window.DeadShiftW5;
+})();
+
 
 /* Start the render loop after DOMContentLoaded: the first frame pays
    shader compilation for the whole scene, and on software WebGL that
