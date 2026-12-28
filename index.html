@@ -711,7 +711,7 @@
       Batteries glow blue. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
-    <div class="version-tag" id="version-tag">WAVE 3 · BUILD 1.3.0 · PROTOCOL 3</div>
+    <div class="version-tag" id="version-tag">WAVE 4 · BUILD 1.4.0 · PROTOCOL 3</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -1363,7 +1363,7 @@ function defaultSave() {
   return { day: 1, bank: 0, medkits: 0, suit: "amber",
            upgrades: { flash: 0, battery: 0, backpack: 0, stun: 0, boots: 0, flares: 0, sensor: 0, decoy: 0, medgel: 0 },
            seals: [false, false, false], notes: [], ended: false, difficulty: "standard",
-           xp: 0, title: "", contracts: [], map: "quarry", stationNotes: [],
+           xp: 0, title: "", contracts: [], map: "quarry", stationNotes: [], derelictNotes: [], tutorialDone: false,
            sightings: {}, endedAck: false,
            career: { shifts: 0, extractions: 0, deaths: 0, downs: 0, revives: 0, loot: 0, bestDay: 1 } };
 }
@@ -1397,13 +1397,15 @@ function sanitizeSave(raw) {
   s.xp = num(raw.xp, 0, 99999999, 0);
   if (typeof raw.title === "string") s.title = raw.title.slice(0, 32);
   if (Array.isArray(raw.contracts)) s.contracts = raw.contracts.filter(function (c) { return typeof c === "string"; }).slice(0, 3);
-  if (raw.map === "station" || raw.map === "quarry") s.map = raw.map;
+  if (raw.map === "station" || raw.map === "quarry" || raw.map === "derelict") s.map = raw.map;
   if (Array.isArray(raw.stationNotes)) s.stationNotes = raw.stationNotes.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 6 && a.indexOf(n) === i; });
   if (raw.sightings && typeof raw.sightings === "object") {
     ["foreman","auditor","hush","moth","surgeon","static"].forEach(function (k) {
       s.sightings[k] = num(raw.sightings[k], 0, 99999, 0);
     });
   }
+  if (Array.isArray(raw.derelictNotes)) s.derelictNotes = raw.derelictNotes.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 6 && a.indexOf(n) === i; });
+  s.tutorialDone = !!raw.tutorialDone;
   s.endedAck = !!raw.endedAck;
   if (raw.career && typeof raw.career === "object") {
     ["shifts","extractions","deaths","downs","revives","loot"].forEach(function (k) {
@@ -11914,6 +11916,12 @@ var W2 = (function () {
         if (b.active) pts.push({ name: b.name.toUpperCase(), x: b.pos.x, z: b.pos.z });
       });
     });
+    safe(function () {
+      var w3 = window.DeadShiftW3;
+      if (w3) [w3.surgeon, w3.static].forEach(function (b) {
+        if (b && b.active) pts.push({ name: b.name.replace("THE ", ""), x: b.pos.x, z: b.pos.z });
+      });
+    });
     return pts;
   }
   function toggleSensor() {
@@ -12751,20 +12759,26 @@ var W3 = (function () {
       payout: 1.0 },
     station: { id: "station", name: "Research Station 09", tag: "RESEARCH STATION 09",
       desc: "Sterile labs, flooded hydroponics, cryo vaults. +15% payout. The Surgeon and the Static work this floor.",
-      payout: 1.15 }
+      payout: 1.15 },
+    derelict: { id: "derelict", name: "The Derelict", tag: "THE DERELICT",
+      desc: "A rusted salvage hulk: flooded lower decks, cargo bay, sealed vault. +25% payout, +10% quota. The Hush and the Static nest here.",
+      payout: 1.25 }
   };
   var MONSTERS = { surgeon: 1, static: 1 };
-  if (typeof W2 !== "undefined" && W2.maps) { W2.maps.station = MAPS.station; }
+  if (typeof W2 !== "undefined" && W2.maps) { W2.maps.station = MAPS.station; W2.maps.derelict = MAPS.derelict; }
   if (typeof W2 !== "undefined" && W2.monsters) { W2.monsters.surgeon = 1; W2.monsters.static = 1; }
 
   /* save fields (core sanitize also whitelists these; runtime guard for safety) */
   if (!MAPS[save.map]) save.map = "quarry";
   if (!Array.isArray(save.stationNotes)) save.stationNotes = [];
+  if (!Array.isArray(save.derelictNotes)) save.derelictNotes = [];
   if (!save.sightings || typeof save.sightings !== "object") save.sightings = {};
   save.endedAck = !!save.endedAck;
 
   var currentMap = "quarry";
   function isStation() { return currentMap === "station"; }
+  function isDerelict() { return currentMap === "derelict"; }
+  function isAltMap() { return currentMap !== "quarry"; }
   function selectedMap() {
     if (mpIsGuest()) return MAPS[mp.hostMap] ? mp.hostMap : "quarry";
     return MAPS[save.map] ? save.map : "quarry";
@@ -13102,6 +13116,255 @@ var W3 = (function () {
     sbox(3.2, 0.08, 3.2, redMat, tileX(52) + 1, 0.04, tileZ(19), 0, false);
   });
 
+
+  /* ================= WAVE 4: THE DERELICT (third map) =================
+     Rusted salvage hulk. Same anchors as Quarry/Station (spawn room,
+     airlock pad, vault gate, power switch, shortcut, region doors)
+     so every system works; distinct grid, palette, loot, notes. */
+  var DERELICT_GRID = [
+    "##########################################################",
+    "#......###......###......###........###........##........#",
+    "#.#.#.....##..##...#................###..................#",
+    "#....#.............#................###....#.......#..#..#",
+    "#.#....###......###......###........###........##........#",
+    "###..#######..#######..#######..#..######..######........#",
+    "###..#######..#######..#######..#..######..######........#",
+    "###..#######..#######..#######..#..###.......#######..####",
+    "#......##.........#......###........##........###........#",
+    "###..##.............##.##.........#......................#",
+    "#.##.##.#......................#.........................#",
+    "#...................#...####........##........###........#",
+    "###..##..###..###..##..#####........##.......####........#",
+    "######...###..###..##..#####........#######..####........#",
+    "#....#...##..............###........###.......######..####",
+    "#....#..............#..#.......................#####..####",
+    "#....#.........................................##........#",
+    "#.......###......##..#...###........###........##........#",
+    "#############..########################......#.##.#....#.#",
+    "###########......######################........##........#",
+    "###########......######################........##........#",
+    "###########......################################........#",
+    "##########################################################"
+  ];
+  var derelictGroup = new THREE.Group();
+  derelictGroup.visible = false;
+  scene.add(derelictGroup);
+  var derelictColliders = sharedColliders.slice();
+  var derelictLights = [];
+  var rustMat = new THREE.MeshStandardMaterial({
+    map: panelTexture("#4a3423", "#241a10", "#7a2a12"), roughness: 0.85, metalness: 0.35 });
+  var deckMat = new THREE.MeshStandardMaterial({
+    map: panelTexture("#2c2620", "#171310", "#5a1e0e"), roughness: 0.7, metalness: 0.45 });
+  deckMat.map.repeat.set(COLS / 2, ROWS / 2);
+  var hullCeilMat = smat(0x241c16, 0.9, 0.25);
+  var hazardMat = smat(0x6a4a08, 0.6, 0.3, 0xffb52e, 0.35);
+  var emergencyMat = smat(0x3a0d08, 0.5, 0.2, 0xff2a1e, 1.1);
+  var crateMat = smat(0x5a4630, 0.85, 0.1);
+  var barrelMat = smat(0x7a3a1e, 0.7, 0.4);
+  function dbox(w, h, d, m, x, y, z, ry, collide) {
+    var o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    o.position.set(x, y, z); if (ry) o.rotation.y = ry;
+    o.castShadow = true; o.receiveShadow = true;
+    derelictGroup.add(o);
+    if (collide) {
+      var swap = Math.abs(Math.sin(ry || 0)) > 0.7;
+      var hw = (swap ? d : w) / 2, hd = (swap ? w : d) / 2;
+      derelictColliders.push({ minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd, disabled: false });
+    }
+    return o;
+  }
+  function dcyl(rt, rb, h, m, x, y, z, collide) {
+    var o = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 14), m);
+    o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true;
+    derelictGroup.add(o);
+    if (collide) derelictColliders.push({ minX: x - rt, maxX: x + rt, minZ: z - rt, maxZ: z + rt, disabled: false });
+    return o;
+  }
+  function dsign(main, sub, c, r, ry, dx, dz) {
+    var m = new THREE.MeshStandardMaterial({
+      map: signTexture(main, sub, "#1c0f08", "#ffb52e"), roughness: 0.6,
+      emissive: 0x38160a, emissiveIntensity: 0.8, side: THREE.DoubleSide });
+    var o = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 0.95), m);
+    o.position.set(tileX(c) + (dx || 0), 2.75, tileZ(r) + (dz || 0));
+    o.rotation.y = ry || 0;
+    derelictGroup.add(o);
+    return o;
+  }
+  function dlight(c, r, color, intensity) {
+    var x = tileX(c), z = tileZ(r);
+    dbox(0.5, 0.12, 0.5, darkMat, x, WALL_H - 0.14, z, 0, false);
+    dbox(0.34, 0.06, 0.34, smat(0x222222, 0.4, 0, color, 1.7), x, WALL_H - 0.22, z, 0, false);
+    var l = new THREE.PointLight(color, intensity, 14, 1.8);
+    l.position.set(x, WALL_H - 0.55, z);
+    derelictGroup.add(l);
+    derelictLights.push({ light: l, color: color, intensity: intensity });
+    return l;
+  }
+  function dwater(c1, r1, c2, r2) {
+    var w = (c2 - c1 + 1) * TILE, d = (r2 - r1 + 1) * TILE;
+    var m = new THREE.Mesh(new THREE.PlaneGeometry(w, d),
+      new THREE.MeshStandardMaterial({ color: 0x0d2a24, roughness: 0.12, metalness: 0.6,
+        transparent: true, opacity: 0.66, emissive: 0x06231c, emissiveIntensity: 0.55 }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set((tileX(c1) + tileX(c2)) / 2, 0.05, (tileZ(r1) + tileZ(r2)) / 2);
+    derelictGroup.add(m);
+    return m;
+  }
+  function crateStack(c, r, n) {
+    for (var i = 0; i < n; i++)
+      dbox(1.15, 1.15, 1.15, i % 2 ? crateMat : darkMat,
+        tileX(c) + (i % 2) * 0.18, 0.58 + i * 1.16, tileZ(r), i * 0.22, i === 0);
+  }
+  function barrels(c, r) {
+    [[-0.45, 0], [0.45, 0.2], [0, -0.5]].forEach(function (o) {
+      dcyl(0.34, 0.34, 0.95, barrelMat, tileX(c) + o[0], 0.48, tileZ(r) + o[1], true);
+    });
+  }
+  safe(function buildDerelict() {
+    var fl = new THREE.Mesh(new THREE.PlaneGeometry(COLS * TILE, ROWS * TILE), deckMat);
+    fl.rotation.x = -Math.PI / 2; fl.receiveShadow = true; derelictGroup.add(fl);
+    var ce = new THREE.Mesh(new THREE.PlaneGeometry(COLS * TILE, ROWS * TILE), hullCeilMat);
+    ce.rotation.x = Math.PI / 2; ce.position.y = WALL_H; derelictGroup.add(ce);
+    var wallTiles = [];
+    function dfloor(c, r) {
+      return c >= 0 && r >= 0 && c < COLS && r < ROWS && DERELICT_GRID[r][c] === ".";
+    }
+    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+      if (DERELICT_GRID[r][c] === "#") {
+        if (dfloor(c+1,r) || dfloor(c-1,r) || dfloor(c,r+1) || dfloor(c,r-1) ||
+            dfloor(c+1,r+1) || dfloor(c-1,r-1) || dfloor(c+1,r-1) || dfloor(c-1,r+1))
+          wallTiles.push([c, r]);
+        derelictColliders.push({ minX: tileX(c) - 1, maxX: tileX(c) + 1,
+          minZ: tileZ(r) - 1, maxZ: tileZ(r) + 1, disabled: false });
+      }
+    }
+    var walls = new THREE.InstancedMesh(new THREE.BoxGeometry(TILE, WALL_H, TILE), rustMat, wallTiles.length);
+    var m4 = new THREE.Matrix4(), col = new THREE.Color();
+    wallTiles.forEach(function (t, i) {
+      m4.makeTranslation(tileX(t[0]), WALL_H / 2, tileZ(t[1]));
+      walls.setMatrixAt(i, m4);
+      var v = 0.8 + Math.random() * 0.35;
+      col.setRGB(v, v * (0.82 + Math.random() * 0.15), v * 0.72);
+      walls.setColorAt(i, col);
+    });
+    walls.receiveShadow = true; walls.castShadow = true;
+    derelictGroup.add(walls);
+    /* hazard guide strips + emergency beacons */
+    [[12,14,13,5],[7,15,18,15],[7,9,17,9]].forEach(function (s) {
+      var w = Math.abs(tileX(s[2]) - tileX(s[0])) + 0.3, d = Math.abs(tileZ(s[3]) - tileZ(s[1])) + 0.3;
+      var strip = new THREE.Mesh(new THREE.BoxGeometry(w > d ? w : 0.2, 0.035, d > w ? d : 0.2), hazardMat);
+      strip.position.set((tileX(s[0]) + tileX(s[2])) / 2, 0.03, (tileZ(s[1]) + tileZ(s[3])) / 2);
+      derelictGroup.add(strip);
+    });
+    /* overhead pipes, hanging chains, cargo crane rail */
+    [[12,2,12,16],[31,2,31,16],[41,2,41,18]].forEach(function (p) {
+      var len = Math.abs(tileZ(p[3]) - tileZ(p[1]));
+      var pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, len, 10), barrelMat);
+      pipe.rotation.x = Math.PI / 2;
+      pipe.position.set(tileX(p[0]) + 0.75, WALL_H - 0.42, (tileZ(p[1]) + tileZ(p[3])) / 2);
+      derelictGroup.add(pipe);
+    });
+    dbox(16, 0.22, 0.4, darkMat, tileX(13), WALL_H - 0.5, tileZ(9), 0, false);
+    dbox(0.08, 1.1, 0.08, steelMat, tileX(11), WALL_H - 1.1, tileZ(9), 0, false);
+    dbox(1.2, 0.5, 0.8, hazardMat, tileX(11), WALL_H - 1.85, tileZ(9), 0.3, false);
+    /* lights: emergency red + sodium work lamps, sparse */
+    dlight(13, 15, 0xffd9a8, 24); dlight(13, 20, 0xffc9a8, 20);
+    dlight(13, 9, 0xffb52e, 26); dlight(3, 15, 0xff8a5c, 16);
+    dlight(21, 15, 0xff6a3c, 18); dlight(3, 9, 0xffb52e, 15);
+    dlight(21, 9, 0xff8a5c, 15); dlight(12, 2, 0xffc9a8, 15);
+    dlight(31, 2, 0xff6a3c, 20); dlight(31, 15, 0x3ce8c8, 14);
+    dlight(41, 9, 0xffb52e, 16); dlight(52, 3, 0xff5a3c, 18);
+    dlight(52, 11, 0xffc9a8, 14);
+    /* signs */
+    dsign("SSV MERIDIAN", "SALVAGE · CREW MUSTER · CLOCK IN", 13, 18, 0, 0, 0.6);
+    dsign("AIRLOCK", "DEPOSIT SALVAGE HERE", 13, 14, 0, 0, -0.4);
+    dsign("CREW CABINS", "BUNKS 1-8 · QUIET HOURS", 3, 14, 0);
+    dsign("ENGINEERING", "AUX POWER ROUTING", 21, 14, 0);
+    dsign("CARGO BAY", "MIND THE CRANE", 13, 8, 0);
+    dsign("GALLEY", "MESS CLOSED SINCE THE SIGNAL", 3, 8, 0);
+    dsign("HYDROPONICS", "FLOODED · SPLASHING CARRIES", 21, 8, 0);
+    dsign("BRIDGE", "NO CAPTAIN ON RECORD", 12, 1, 0);
+    dsign("SEALED VAULT", "AIRLOCK NEEDS POWER", 21, 1, 0);
+    dsign("REACTOR", "COOLANT JETS ACTIVE", 31, 1, 0);
+    dsign("LOWER DECKS", "DAY 2 CLEARANCE", 41, 7, 0);
+    dsign("AFT HOLD", "DAY 4 CLEARANCE", 52, 1, 0);
+    dsign("ENGINE CORE", "IT STILL TURNS OVER", 52, 16, 0);
+    /* spawn dressing: lockers clear of muster lane */
+    [[11,19],[11,20],[11,21],[16,19],[16,20],[16,21]].forEach(function (p) {
+      dbox(0.55, 2.1, 1.5, barrelMat, tileX(p[0]) + (p[0] === 11 ? -0.6 : 0.6), 1.05, tileZ(p[1]), 0, true);
+    });
+    /* cabins / galley */
+    [[2,15],[2,17],[6,15],[6,17]].forEach(function (p) {
+      dbox(0.95, 0.3, 2.3, darkMat, tileX(p[0]), 0.45, tileZ(p[1]), 0, true);
+      dbox(0.95, 0.3, 2.3, crateMat, tileX(p[0]), 1.55, tileZ(p[1]), 0, false);
+    });
+    dbox(3.2, 0.95, 1.0, steelMat, tileX(3), 0.48, tileZ(9), 0, true);
+    barrels(6, 11); crateStack(1, 3, 2); crateStack(6, 2, 3);
+    /* cargo bay */
+    crateStack(10, 9, 3); crateStack(16, 10, 2); crateStack(11, 11, 2);
+    crateStack(15, 8, 2); barrels(17, 11); barrels(9, 8);
+    /* engineering / vault */
+    dbox(2.2, 0.95, 0.8, darkMat, tileX(20), 0.48, tileZ(14), 0, true);
+    dbox(2.2, 0.95, 0.8, darkMat, tileX(23), 0.48, tileZ(14), 0, true);
+    dcyl(0.7, 0.85, 2.6, emergencyMat, tileX(24), 1.3, tileZ(17), true);
+    crateStack(20, 2, 2); crateStack(24, 3, 3);
+    dbox(1.8, 1.1, 1.2, hazardMat, tileX(22), 0.55, tileZ(3), 0, true);
+    /* flooded decks */
+    dwater(19, 8, 24, 11); dwater(28, 12, 35, 17); dwater(39, 14, 45, 17);
+    barrels(29, 13); crateStack(34, 16, 2); crateStack(40, 15, 2);
+    dcyl(1.0, 1.2, 3.0, barrelMat, tileX(28), 1.5, tileZ(1), true);
+    dcyl(1.0, 1.2, 3.0, barrelMat, tileX(35), 1.5, tileZ(3), true);
+    /* lower decks + aft hold */
+    crateStack(40, 9, 3); crateStack(44, 10, 2); barrels(42, 16);
+    crateStack(50, 9, 3); crateStack(55, 10, 2); barrels(49, 13);
+    var core = dcyl(0.85, 1.05, 3.4, smat(0x2a1410, 0.4, 0.3, 0xff3c1e, 1.1),
+      tileX(52) + 1, 1.7, tileZ(19), true);
+    core.castShadow = false;
+    dbox(3.2, 0.08, 3.2, emergencyMat, tileX(52) + 1, 0.04, tileZ(19), 0, false);
+  });
+  var derelictDoors = DOORS.map(function (d) {
+    var g = new THREE.Group();
+    var slab = new THREE.Mesh(new THREE.BoxGeometry(d.alongZ ? 0.3 : 4.0, WALL_H, d.alongZ ? 4.0 : 0.3),
+      smat(0x5a3a26, 0.6, 0.5));
+    slab.position.y = WALL_H / 2; slab.castShadow = true; g.add(slab);
+    var stripe = new THREE.Mesh(new THREE.BoxGeometry(d.alongZ ? 0.36 : 4.0, 0.34, d.alongZ ? 4.0 : 0.36), hazardMat);
+    stripe.position.y = 2.5; g.add(stripe);
+    var lampM = smat(0x330d0a, 0.4, 0, 0xff2a1e, 1.2);
+    var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), lampM);
+    lamp.position.set(d.alongZ ? 0.35 : 1.6, 3.15, d.alongZ ? 1.6 : 0.35); g.add(lamp);
+    g.position.set(d.x, 0, d.z);
+    derelictGroup.add(g);
+    return { group: g, lampMat: lampM, door: d };
+  });
+  function syncDerelictDoors() {
+    derelictDoors.forEach(function (sd) {
+      sd.group.visible = !sd.door.open;
+      sd.lampMat.emissive.setHex(sd.door.open ? 0x2effa8 : 0xff2a1e);
+    });
+  }
+  var DERELICT_LOOT = {
+    outside: [
+      { c: 1, r: 1, dx: 0.2, dz: 0.2, tier: 3 }, { c: 14, r: 3, dx: 0, dz: 0, tier: 3 },
+      { c: 20, r: 8, dx: 0.2, dz: 0.4, tier: 3 }, { c: 2, r: 11, dx: 0, dz: 0.3, tier: 3 },
+      { c: 13, r: 10, dx: 0.3, dz: -0.6, tier: 2 }, { c: 23, r: 11, dx: 0.4, dz: 0.2, tier: 2 },
+      { c: 3, r: 6, dx: 0, dz: 0, tier: 2 }, { c: 8, r: 2, dx: 0, dz: 0.3, tier: 2 },
+      { c: 20, r: 14, dx: 0, dz: -0.3, tier: 2 }, { c: 4, r: 17, dx: 0, dz: 0.4, tier: 1 },
+      { c: 17, r: 15, dx: 0, dz: 0, tier: 1 }, { c: 6, r: 16, dx: 0, dz: 0, tier: 1 }
+    ],
+    deep: [{ c: 24, r: 2, dx: -0.2, dz: 0 }, { c: 20, r: 3, dx: 0.3, dz: 0.3 }, { c: 22, r: 4, dx: 0, dz: 0 }],
+    wing: [
+      { c: 34, r: 2, dx: -0.2, dz: 0.3, tier: 3 }, { c: 29, r: 16, dx: 0, dz: -0.3, tier: 3 },
+      { c: 35, r: 10, dx: -0.3, dz: 0, tier: 2 }, { c: 30, r: 6, dx: 0.3, dz: 0, tier: 2 },
+      { c: 34, r: 14, dx: 0.3, dz: -0.3, tier: 1 }
+    ],
+    hollow: [[40, 2], [45, 3], [40, 10], [44, 16], [41, 19], [46, 19]],
+    reliq: [[50, 2], [55, 5], [50, 12], [55, 10], [49, 4]]
+  };
+  var DERELICT_LOOT_NAMES = { mineral: "Salvage Ingot", scrap: "Hull Scrap", artifact: "Captain's Relic",
+    core: "Drive Core", ingot: "Refined Alloy", glowcap: "Bilge Pearl", idol: "Signal Idol" };
+  var DERELICT_PICKUPS = [[2,11],[23,14],[11,3],[6,16],[10,11],[19,10],[17,2],[33,16],
+    [29,9],[23,8],[44,8],[40,18],[39,4],[50,11],[55,2],[56,12]];
+
   /* airlock door visuals mirroring DOORS open state */
   var stationDoors = DOORS.map(function (d) {
     var g = new THREE.Group();
@@ -13172,7 +13435,14 @@ var W3 = (function () {
           anchorSigns.push({ mesh: o, orig: o.material,
             station: new THREE.MeshStandardMaterial({
               map: signTexture(d.main, d.sub, "#0a1a20", "#7fe8f2"), roughness: 0.6,
-              emissive: 0x0a2e38, emissiveIntensity: 0.7, side: THREE.DoubleSide }) });
+              emissive: 0x0a2e38, emissiveIntensity: 0.7, side: THREE.DoubleSide }),
+            derelict: new THREE.MeshStandardMaterial({
+              map: signTexture(d.main.replace("CONTAINMENT VAULT", "SEALED VAULT")
+                .replace("MAINTENANCE", "SERVICE SHAFT").replace("POWER ROUTING", "AUX POWER"),
+                d.sub.replace("AIRLOCK NEEDS POWER", "POWER IN ENGINEERING")
+                .replace("LEVER IN REACTOR HALL", "LEVER BY THE REACTOR"),
+                "#1c0f08", "#ffb52e"), roughness: 0.6,
+              emissive: 0x38160a, emissiveIntensity: 0.7, side: THREE.DoubleSide }) });
         }
       });
     });
@@ -13198,40 +13468,50 @@ var W3 = (function () {
   function applyMap(mapId) {
     mapId = MAPS[mapId] ? mapId : "quarry";
     currentMap = mapId;
-    var station = mapId === "station";
-    var rows = station ? STATION_GRID : quarryGridRows;
+    var station = mapId === "station", derelict = mapId === "derelict";
+    var rows = station ? STATION_GRID : derelict ? DERELICT_GRID : quarryGridRows;
     for (var r = 0; r < ROWS; r++)
       for (var c = 0; c < COLS; c++) grid[r][c] = rows[r][c];
     colliders.length = 0;
-    (station ? stationColliders : quarryColliders).forEach(function (c) { colliders.push(c); });
-    quarryObjects.forEach(function (o) { o.visible = !station; });
+    (station ? stationColliders : derelict ? derelictColliders : quarryColliders)
+      .forEach(function (c) { colliders.push(c); });
+    quarryObjects.forEach(function (o) { o.visible = !(station || derelict); });
     stationGroup.visible = station;
-    var loot = station ? STATION_LOOT : QUARRY_LOOT;
+    derelictGroup.visible = derelict;
+    var loot = station ? STATION_LOOT : derelict ? DERELICT_LOOT : QUARRY_LOOT;
     LOOT_SPOTS_OUTSIDE.length = 0; loot.outside.forEach(function (s) { LOOT_SPOTS_OUTSIDE.push(s); });
     LOOT_SPOTS_DEEP.length = 0; loot.deep.forEach(function (s) { LOOT_SPOTS_DEEP.push(s); });
     LOOT_SPOTS_WING.length = 0; loot.wing.forEach(function (s) { LOOT_SPOTS_WING.push(s); });
     LOOT_SPOTS_HOLLOW.length = 0; loot.hollow.forEach(function (s) { LOOT_SPOTS_HOLLOW.push(s); });
     LOOT_SPOTS_RELIQ.length = 0; loot.reliq.forEach(function (s) { LOOT_SPOTS_RELIQ.push(s); });
     lootItems.forEach(function (i) {
-      i.name = station ? STATION_LOOT_NAMES[i.type] : QUARRY_LOOT_NAMES[i.type];
+      i.name = station ? STATION_LOOT_NAMES[i.type]
+        : derelict ? DERELICT_LOOT_NAMES[i.type] : QUARRY_LOOT_NAMES[i.type];
     });
     pickups.slice(0, 16).forEach(function (p, i) {
       if (station) p.group.position.set(tileX(STATION_PICKUPS[i][0]), 0, tileZ(STATION_PICKUPS[i][1]));
+      else if (derelict) p.group.position.set(tileX(DERELICT_PICKUPS[i][0]), 0, tileZ(DERELICT_PICKUPS[i][1]));
       else p.group.position.set(quarryPickupPos[i].x, 0, quarryPickupPos[i].z);
     });
-    /* palette / atmosphere */
     if (station) {
       scene.fog.color.setHex(0x050d12); scene.fog.density = 0.04;
       scene.background.setHex(0x02070a);
       hemiLight.color.setHex(0x39525e); ambientLight.color.setHex(0x1c2c33);
+    } else if (derelict) {
+      scene.fog.color.setHex(0x120a06); scene.fog.density = 0.045;
+      scene.background.setHex(0x070302);
+      hemiLight.color.setHex(0x5e4232); ambientLight.color.setHex(0x33241a);
     } else {
       scene.fog.color.setHex(0x010203); scene.fog.density = 0.05;
       scene.background.setHex(0x000000);
       hemiLight.color.setHex(0x4a4238); ambientLight.color.setHex(0x2e2a24);
     }
-    anchorSigns.forEach(function (a) { a.mesh.material = station ? a.station : a.orig; });
+    anchorSigns.forEach(function (a) {
+      a.mesh.material = station ? a.station : derelict ? a.derelict : a.orig;
+    });
     rebuildNav();
     syncStationDoors();
+    syncDerelictDoors();
   }
 
   /* ---------------- new monsters ---------------- */
@@ -13355,6 +13635,8 @@ var W3 = (function () {
   function rosterFor(mapId, day) {
     if (mapId === "station")
       return { surgeon: day >= 3, static: day >= 2, hush: false, moth: false };
+    if (mapId === "derelict")
+      return { surgeon: false, static: day >= 3, hush: null, moth: null };
     return { surgeon: day >= 5, static: day >= 7, hush: null, moth: null };
   }
   function resetNewMonsters() {
@@ -13369,6 +13651,18 @@ var W3 = (function () {
     });
     if (isStation()) {
       X.beasts.forEach(function (b) { b.active = false; b.group.visible = false; });
+    }
+    if (isDerelict()) {
+      /* Hush nests in flooded lower decks, Moth over cargo/aft hold */
+      var homes = { hush: P(41, 15), moth: P(52, 9) };
+      X.beasts.forEach(function (b) {
+        if (b.active && homes[b.kind]) {
+          b.pos.set(homes[b.kind].x, 0, homes[b.kind].z);
+          b.path = []; b.goal = null; b.group.position.copy(b.pos);
+        }
+      });
+      statik.home = [P(31, 9), P(13, 9), P(41, 9)];
+      if (statik.active) { statik.pos.set(tileX(31), 0, tileZ(9)); statik.group.position.copy(statik.pos); }
     }
   }
   function observesWide(entry, x, z) {
@@ -13637,26 +13931,55 @@ var W3 = (function () {
     stationGroup.add(g);
     return g;
   });
+  var DERELICT_NOTES = [
+    { t: "Salvage manifest, Meridian", at: P(2, 16), b: "Hull intact. Reactor warm. Crew absent. Company paid triple for a quiet tow and no questions. We should have asked one: why is the airlock locked from the inside?" },
+    { t: "Cargo bay tally", at: P(13, 10), b: "Crates counted twice, always one extra. The extra crate is warm. The extra crate clicks when the lights go out. We stopped counting." },
+    { t: "Engineering log", at: P(20, 10), b: "Lower decks flooded knee-deep and rising slow. Splashing carries the whole ship. Something down there navigates by ear. Walk soft or do not walk." },
+    { t: "Vault inventory", at: P(22, 2), b: "Sealed before the signal stopped. Whatever the Meridian was carrying, the company sealed it, then sealed the ship, then sent us. In that order. Remember the order." },
+    { t: "Aft hold graffiti", at: P(52, 12), b: "IT ONLY MOVES BETWEEN BLINKS. WE TAKE TURNS WATCHING. IF YOU READ THIS ALONE, IT IS BEHIND YOU IN THE PART OF THE ROOM YOU ARE NOT LOOKING AT." },
+    { t: "Last log, bridge", at: P(12, 2), b: "No captain on record because the company erased the crew list, not because there was no crew. We are still on the manifest. We are cargo now." }
+  ];
+  var derelictNoteGroups = DERELICT_NOTES.map(function (n, i) {
+    var g = new THREE.Group();
+    var paper = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.44),
+      smat(0xe2d4b8, 0.85, 0, 0x40300f, 0.55));
+    paper.rotation.set(-Math.PI / 2, 0, i * 1.1);
+    paper.position.y = 0.05;
+    g.add(paper);
+    var glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb52e,
+      transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.set(0.55, 0.55, 1); glow.position.y = 0.14; g.add(glow);
+    g.position.set(n.at.x, 0, n.at.z);
+    derelictGroup.add(g);
+    return g;
+  });
+  function activeNotes() {
+    if (isStation()) return { list: STATION_NOTES, found: save.stationNotes, label: "STATION NOTE" };
+    if (isDerelict()) return { list: DERELICT_NOTES, found: save.derelictNotes, label: "DERELICT NOTE" };
+    return null;
+  }
   var notePanel = document.createElement("div");
   notePanel.id = "w3-note";
   document.body.appendChild(notePanel);
   var noteTimer = 0;
   function readStationNote(i) {
-    var n = STATION_NOTES[i];
-    notePanel.innerHTML = "<h4></h4><p></p><small>STATION NOTE " + (i + 1) + " OF " +
-      STATION_NOTES.length + " · E to close</small>";
+    var set = activeNotes(); if (!set) return;
+    var n = set.list[i];
+    notePanel.innerHTML = "<h4></h4><p></p><small>" + set.label + " " + (i + 1) + " OF " +
+      set.list.length + " · E to close</small>";
     notePanel.querySelector("h4").textContent = n.t;
     notePanel.querySelector("p").textContent = n.b;
     notePanel.classList.add("show");
     noteTimer = 16;
-    if (save.stationNotes.indexOf(i) < 0) { save.stationNotes.push(i); persistSave(); }
+    if (set.found.indexOf(i) < 0) { set.found.push(i); persistSave(); }
     sfx("pickup");
   }
   function nearestStationNote() {
-    if (!isStation()) return null;
+    var set = activeNotes();
+    if (!set) return null;
     var fwdX = -Math.sin(player.yaw), fwdZ = -Math.cos(player.yaw);
     var best = null, bestScore = -1;
-    STATION_NOTES.forEach(function (n, i) {
+    set.list.forEach(function (n, i) {
       var dx = n.at.x - player.pos.x, dz = n.at.z - player.pos.z;
       var dist = Math.hypot(dx, dz);
       if (dist > 2.2) return;
@@ -13672,7 +13995,7 @@ var W3 = (function () {
   safe(function () {
     var style = document.createElement("style");
     style.textContent =
-      ".w3-map-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}" +
+      ".w3-map-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:8px 0}@media(max-width:640px){.w3-map-row{grid-template-columns:1fr}}" +
       ".w3-map-card{text-align:left;padding:10px 12px;background:#141d20;border:1px solid #2a3a40;color:#cfe8ec;cursor:pointer;font:inherit}" +
       ".w3-map-card.on{border-color:#1fd8e8;box-shadow:0 0 0 1px #1fd8e8 inset}" +
       ".w3-map-card:disabled{opacity:.65;cursor:default}" +
@@ -13737,10 +14060,10 @@ var W3 = (function () {
   var HAZARD_INFO = [
     ["foreman", "THE FOREMAN", "Hunts by sight, sound and light. Break line of sight, go dark, go quiet."],
     ["auditor", "THE AUDITOR", "Moves only unobserved — face it squarely. Day 2+."],
-    ["hush", "THE HUSH", "Blind. Hunts sound. Crouch, freeze, or feed it a flare. Quarry, Day 2+."],
-    ["moth", "THE MOTH", "Hunts your flashlight. Kill the light or throw a flare. Quarry, Day 4+."],
+    ["hush", "THE HUSH", "Blind. Hunts sound. Crouch, freeze, or feed it a flare. Quarry + Derelict, Day 2+."],
+    ["moth", "THE MOTH", "Hunts your flashlight. Kill the light or throw a flare. Quarry + Derelict, Day 4+."],
     ["surgeon", "THE SURGEON", "Smells blood: runs down the most injured miner, faster the worse you are. Heal to full to break the scent. Station Day 3+ · Quarry Day 5+."],
-    ["static", "THE STATIC", "Moves only when NOBODY sees it — peripheral vision counts. Watch each other's backs and call it out. Station Day 2+ · Quarry Day 7+."]
+    ["static", "THE STATIC", "Moves only when NOBODY sees it — peripheral vision counts. Watch each other's backs and call it out. Station Day 2+ · Derelict Day 3+ · Quarry Day 7+."]
   ];
   function evidenceHTML() {
     var seals = save.seals.filter(Boolean).length;
@@ -13768,6 +14091,12 @@ var W3 = (function () {
           ? "<details><summary>◆ " + esc(n.t) + "</summary>" + esc(n.b) + "</details>"
           : '<span class="miss">◇ undiscovered</span>';
       }).join("<br>");
+    html += "<h4>FIELD NOTES — THE DERELICT " + save.derelictNotes.length + " / " + DERELICT_NOTES.length + "</h4>" +
+      DERELICT_NOTES.map(function (n, i) {
+        return save.derelictNotes.indexOf(i) >= 0
+          ? "<details><summary>◆ " + esc(n.t) + "</summary>" + esc(n.b) + "</details>"
+          : '<span class="miss">◇ undiscovered</span>';
+      }).join("<br>");
     return html;
   }
   function ensureHost(id, beforeEl) {
@@ -13791,6 +14120,10 @@ var W3 = (function () {
       cfg.payoutMult = (cfg.payoutMult || 1) * MAPS.station.payout;
       cfg.quota = Math.round(cfg.quota * 1.05 / 5) * 5;
     }
+    if (mapId === "derelict") {
+      cfg.payoutMult = (cfg.payoutMult || 1) * MAPS.derelict.payout;
+      cfg.quota = Math.round(cfg.quota * 1.10 / 5) * 5;
+    }
     return cfg;
   };
   var baseReset = resetGame;
@@ -13802,15 +14135,16 @@ var W3 = (function () {
     baseReset(opts);
     safe(function () {
       resetNewMonsters();
-      if (isStation()) quarryObjects.forEach(function (o) { o.visible = false; });
+      if (isAltMap()) quarryObjects.forEach(function (o) { o.visible = false; });
       syncStationDoors();
-      if (isStation()) {
+      syncDerelictDoors();
+      if (isAltMap()) {
         pickups.forEach(function (p) {
           if (p.kind === "seal" || p.kind === "heart") {
             p.available = false; p.group.visible = false;
           }
         });
-        /* station roster anchors: Foreman from atrium, Auditor hydroponics */
+        /* alt-map roster anchors: Foreman from cargo/atrium */
         monster.pos.set(tileX(12), 0, tileZ(2));
         monster.group.position.copy(monster.pos);
         if (typeof W2 !== "undefined" && W2.twin && W2.twin.active) {
@@ -13875,6 +14209,7 @@ var W3 = (function () {
         else { b.active = false; b.net = null; b.group.visible = false; }
       });
       syncStationDoors();
+      syncDerelictDoors();
     });
   };
   /* alarm tint restore respects station palette */
@@ -13885,7 +14220,11 @@ var W3 = (function () {
       hemiLight.color.setHex(0x39525e);
       ambientLight.color.setHex(0x1c2c33);
     }
-    stationLights.forEach(function (e) {
+    if (!on && isDerelict()) {
+      hemiLight.color.setHex(0x5e4232);
+      ambientLight.color.setHex(0x33241a);
+    }
+    stationLights.concat(derelictLights).forEach(function (e) {
       e.light.color.setHex(on ? 0xff3c28 : e.color);
     });
   };
@@ -13893,6 +14232,17 @@ var W3 = (function () {
   var baseObjective = updateObjective;
   updateObjective = function () {
     baseObjective();
+    if (isDerelict() && gameState === "playing" && !overtime) {
+      safe(function () {
+        var obj = el["hud-objective"]; if (!obj) return;
+        if (quotaMet) obj.innerHTML = "QUOTA MET — <b>GET TO THE AIRLOCK</b> · $" + bankedMoney + " / $" + QUOTA;
+        else if (!gateOpen) obj.innerHTML = "$" + bankedMoney + " / $" + QUOTA +
+          " · VAULT SEALED — <b>ENGINEERING</b> HAS THE AUX POWER";
+        else obj.innerHTML = "$" + bankedMoney + " / $" + QUOTA +
+          " · VAULT OPEN — BEST SALVAGE <b>NORTH-EAST</b>";
+      });
+      return;
+    }
     if (!isStation() || gameState !== "playing") return;
     safe(function () {
       var obj = el["hud-objective"];
@@ -13907,6 +14257,15 @@ var W3 = (function () {
   };
   var baseRegionName = X.regionName;
   X.regionName = function () {
+    if (isDerelict()) {
+      var dx = player.pos.x, dz = player.pos.z;
+      if (dx > tileX(47.5)) return dz > tileZ(14) ? "ENGINE CORE" : "AFT HOLD";
+      if (dx > tileX(36.5)) return dz > tileZ(12) ? "FLOODED LOWER DECKS" : "LOWER DECKS";
+      if (dx > tileX(26.5)) return dz > tileZ(12) ? "FLOODED ENGINEERING" : (dz > tileZ(6) ? "SERVICE CORRIDOR" : "REACTOR");
+      if (dz > tileZ(12)) return dx < tileX(8) ? "CREW CABINS" : (dx > tileX(18) ? "ENGINEERING" : "AIRLOCK");
+      if (dz < tileZ(6)) return dx < tileX(8) ? "STORES" : (dx > tileX(18) ? "SEALED VAULT" : "BRIDGE");
+      return dx < tileX(8) ? "GALLEY" : (dx > tileX(18) ? "HYDROPONICS" : "CARGO BAY");
+    }
     if (!isStation()) return baseRegionName();
     var x = player.pos.x, z = player.pos.z;
     if (x > tileX(47.5)) return z > tileZ(14) ? "REACTOR CORE" : "CORE ANNEX";
@@ -13927,7 +14286,13 @@ var W3 = (function () {
   };
   var basePrompt = promptFor;
   promptFor = function (target) {
-    if (target && target.kind === "snote") return "Read note — " + STATION_NOTES[target.index].t;
+    if (target && target.kind === "snote") { var _set = activeNotes(); return "Read note — " + (_set ? _set.list[target.index].t : ""); }
+    if (isDerelict() && target) {
+      if (target.kind === "switch") return "Route aux power — opens the sealed vault";
+      if (target.kind === "gate") return "Vault sealed — aux power is in Engineering, south-east";
+      if (target.kind === "shortcutLever") return "Throw the service lever — opens the vault shortcut";
+      if (target.kind === "shortcutGate") return "Shortcut sealed — its lever is by the reactor";
+    }
     if (isStation() && target) {
       if (target.kind === "switch") return "Route power — opens the containment vault airlock";
       if (target.kind === "gate") return "Airlock sealed — power routing is in Reactor Control, south-east";
@@ -13958,6 +14323,7 @@ var W3 = (function () {
     safe(function () {
       var roster = [];
       if (isStation()) roster.push("RESEARCH STATION 09");
+      if (isDerelict()) roster.push("THE DERELICT");
       if (surgeon.active) roster.push("THE SURGEON");
       if (statik.active) roster.push("THE STATIC");
       if (roster.length) setTimeout(function () {
@@ -14036,11 +14402,13 @@ var W3 = (function () {
   /* flooded floors are loud: splash noise feeds sound-hunters */
   var splashAt = 0;
   function floodedTick(now) {
-    if (!isStation() || gameState !== "playing" || !playerMoving) return;
+    if (!isAltMap() || gameState !== "playing" || !playerMoving) return;
     var c = Math.round(player.pos.x / TILE + (COLS - 1) / 2);
     var r = Math.round(player.pos.z / TILE + (ROWS - 1) / 2);
     var flooded = (c >= 19 && c <= 24 && r >= 8 && r <= 11) ||
-                  (c >= 28 && c <= 35 && r >= 14 && r <= 17);
+                  (c >= 28 && c <= 35 && r >= 14 && r <= 17) ||
+                  (isDerelict() && c >= 28 && c <= 35 && r >= 12 && r <= 13) ||
+                  (isDerelict() && c >= 39 && c <= 45 && r >= 14 && r <= 17);
     if (flooded && now > splashAt) {
       splashAt = now + (playerSprinting ? 650 : 1200);
       if (audioCtx) noiseBurst(0.16, 900, playerSprinting ? 0.1 : 0.05, "bandpass");
@@ -14140,7 +14508,7 @@ var W3 = (function () {
         staticTick(dt, now);
       }
       newMonsters.forEach(function (b) { animateNewMonster(b, dt, now); });
-      if (isStation()) quarryNoteObjs.forEach(function (o) { o.visible = false; });
+      if (isAltMap()) quarryNoteObjs.forEach(function (o) { o.visible = false; });
       if (typeof W2 !== "undefined" && W2.twin && W2.twin.active &&
           (!isFinite(W2.twin.pos.x) || !isFinite(W2.twin.pos.z))) {
         W2.twin.pos.set(tileX(3), 0, tileZ(3));
@@ -14157,7 +14525,7 @@ var W3 = (function () {
   });
   window.DeadShiftW3 = { version: VERSION, maps: MAPS, monsters: MONSTERS,
     surgeon: surgeon, static: statik, currentMap: function () { return currentMap; },
-    applyMap: applyMap, stationGrid: STATION_GRID, rosterFor: rosterFor,
+    applyMap: applyMap, stationGrid: STATION_GRID, derelictGrid: DERELICT_GRID, rosterFor: rosterFor, isDerelict: isDerelict,
     _test: { findPath: findPath, collides: collides, player: player, grid: grid,
       loot: lootItems, pickups: pickups, colliders: colliders, save: function () { return save; },
       shiftCfg: function () { return shiftCfg; }, setHealth: function (v) { health = v; },
@@ -14171,6 +14539,752 @@ var W3 = (function () {
   resetGame();
   refreshStartProgress();
   return window.DeadShiftW3;
+})();
+
+
+/* =====================================================================
+   WAVE 4 — SHIP IT LIKE A STUDIO (protocol 3 unchanged, additive)
+   Tutorial, accessibility + remapping, save export/import, bug
+   bundle, credits/help/changelog, audio identity, crash guard.
+   Local-only features; nothing here touches the wire format.
+   ===================================================================== */
+var W4 = (function () {
+  var VERSION = "WAVE 4 · BUILD 1.4.0 · PROTOCOL 3";
+  function $(id) { return document.getElementById(id); }
+  function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
+  function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
+
+  /* ---------- persistent a11y + keybinds (own keys, additive) ---------- */
+  var A11Y_KEY = "deadShiftA11yV1", KEYS_KEY = "deadShiftKeysV1";
+  var a11y = { captions: false, flashReduce: false, shapeDanger: true };
+  try {
+    var rawA = JSON.parse(window.localStorage.getItem(A11Y_KEY) || "null");
+    if (rawA) { a11y.captions = !!rawA.captions; a11y.flashReduce = !!rawA.flashReduce;
+      a11y.shapeDanger = rawA.shapeDanger !== false; }
+  } catch (e) {}
+  function persistA11y() { try { window.localStorage.setItem(A11Y_KEY, JSON.stringify(a11y)); } catch (e) {} }
+
+  var ACTIONS = [
+    ["forward", "Move forward", "KeyW"], ["back", "Move back", "KeyS"],
+    ["left", "Strafe left", "KeyA"], ["right", "Strafe right", "KeyD"],
+    ["jump", "Jump", "Space"], ["crouch", "Crouch", "KeyC"],
+    ["sprint", "Sprint", "ShiftLeft"], ["interact", "Interact / extract", "KeyE"],
+    ["torch", "Flashlight", "KeyF"], ["stun", "Stun device", "KeyG"],
+    ["flare", "Throw flare", "KeyX"], ["medkit", "Medkit", "KeyH"],
+    ["swap", "Swap pack item", "KeyQ"], ["sensor", "Motion sensor", "KeyR"],
+    ["decoy", "Decoy", "KeyZ"], ["medgel", "Med-gel", "KeyJ"],
+    ["ping", "Ping", "KeyV"], ["chat", "Crew chat", "KeyT"],
+    ["mute", "Mute", "KeyM"], ["music", "Music on/off", "KeyN"]
+  ];
+  var binds = {};
+  ACTIONS.forEach(function (a) { binds[a[0]] = a[2]; });
+  try {
+    var rawK = JSON.parse(window.localStorage.getItem(KEYS_KEY) || "null");
+    if (rawK) ACTIONS.forEach(function (a) {
+      if (typeof rawK[a[0]] === "string" && rawK[a[0]]) binds[a[0]] = rawK[a[0]];
+    });
+  } catch (e) {}
+  function persistBinds() { try { window.localStorage.setItem(KEYS_KEY, JSON.stringify(binds)); } catch (e) {} }
+  function codeLabel(code) {
+    return code.replace(/^Key/, "").replace(/^Digit/, "").replace("ShiftLeft", "L-SHIFT")
+      .replace("ShiftRight", "R-SHIFT").replace("ControlLeft", "L-CTRL")
+      .replace("ControlRight", "R-CTRL").replace("Space", "SPACE").toUpperCase();
+  }
+  /* Translation layer: a bound key replays as its default code, so every
+     existing handler (movement, actions, Wave 2 gear) works untouched.
+     Movement tuning is not modified — only which physical key feeds it. */
+  var listeningFor = null;
+  function translate(e, type) {
+    if (e.isTrusted === false) return false;
+    var tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return false;
+    for (var i = 0; i < ACTIONS.length; i++) {
+      var a = ACTIONS[i];
+      if (binds[a[0]] === e.code && binds[a[0]] !== a[2]) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        window.dispatchEvent(new KeyboardEvent(type,
+          { code: a[2], key: a[2], bubbles: true, repeat: e.repeat }));
+        return true;
+      }
+    }
+    /* a default key that was rebound away must not also fire */
+    for (var j = 0; j < ACTIONS.length; j++) {
+      var b = ACTIONS[j];
+      if (b[2] === e.code && binds[b[0]] !== e.code) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (type === "keyup") keys[e.code] = false;
+        return true;
+      }
+    }
+    return false;
+  }
+  window.addEventListener("keydown", function (e) {
+    if (listeningFor) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.code !== "Escape") {
+        /* conflict handling: swap with whoever held the key */
+        ACTIONS.forEach(function (a) {
+          if (a[0] !== listeningFor && binds[a[0]] === e.code) {
+            var mine = ACTIONS.filter(function (x) { return x[0] === listeningFor; })[0];
+            binds[a[0]] = binds[listeningFor];
+            toast("KEY SWAPPED — " + a[1].toUpperCase() + " IS NOW " + codeLabel(binds[a[0]]), 2200);
+          }
+        });
+        binds[listeningFor] = e.code;
+        persistBinds();
+      }
+      listeningFor = null;
+      renderA11yPanel();
+      return;
+    }
+    translate(e, "keydown");
+  }, true);
+  window.addEventListener("keyup", function (e) { translate(e, "keyup"); }, true);
+
+  /* ---------- event log (bug bundle; local only, no personal data) ---------- */
+  var eventLog = [];
+  function logEvent(kind, detail) {
+    eventLog.push({ t: Math.round(performance.now() / 1000), kind: kind,
+      detail: String(detail || "").slice(0, 120) });
+    if (eventLog.length > 60) eventLog.shift();
+  }
+  window.addEventListener("error", function (e) {
+    logEvent("error", (e.message || "unknown") + " @" + (e.lineno || "?"));
+    showCrash(e.message);
+  });
+  window.addEventListener("unhandledrejection", function (e) {
+    logEvent("rejection", e.reason && e.reason.message || "promise");
+  });
+
+  /* ---------- crash overlay: save preserved, one-click reload ---------- */
+  var crashShown = false;
+  function showCrash(msg) {
+    if (crashShown || gameState === "menu") return;
+    crashShown = true;
+    safe(function () { persistSave(); });
+    var d = document.createElement("div");
+    d.id = "w4-crash";
+    d.innerHTML = "<div class='w4-crash-card'><h3>⚠ SHIFT INTERRUPTED</h3>" +
+      "<p>Something broke. Your save (day, bank, gear) is preserved.</p>" +
+      "<p class='w4-dim'>" + esc(String(msg || "").slice(0, 140)) + "</p>" +
+      "<button type='button' id='w4-crash-reload' class='big-btn'>RELOAD GAME</button>" +
+      "<button type='button' id='w4-crash-dismiss' class='ghost-btn show'>KEEP PLAYING ANYWAY</button></div>";
+    document.body.appendChild(d);
+    $("w4-crash-reload").addEventListener("click", function () { location.reload(); });
+    $("w4-crash-dismiss").addEventListener("click", function () {
+      d.remove(); crashShown = false;
+    });
+  }
+
+  /* ---------- CSS ---------- */
+  safe(function () {
+    var style = document.createElement("style");
+    style.textContent =
+      "#w4-tutorial{position:fixed;left:14px;top:110px;z-index:32;background:rgba(10,14,16,.82);" +
+      "border:1px solid rgba(255,181,46,.5);border-left:4px solid #ffb52e;padding:10px 14px;" +
+      "color:#e8e2d4;font-size:13px;line-height:1.7;display:none;max-width:300px}" +
+      "#w4-tutorial.show{display:block}#w4-tutorial h4{margin:0 0 4px;letter-spacing:.16em;color:#ffb52e;font-size:11px}" +
+      "#w4-tutorial .done{opacity:.45;text-decoration:line-through}" +
+      "#w4-tutorial button{margin-top:6px;background:none;border:1px solid #6a5a3a;color:#cbb;" +
+      "color:#d8c9a8;padding:3px 10px;cursor:pointer;font:inherit;font-size:11px}" +
+      "#w4-captions{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:33;" +
+      "background:rgba(0,0,0,.78);color:#fff;padding:5px 16px;font-size:15px;letter-spacing:.04em;" +
+      "display:none;pointer-events:none;text-align:center;max-width:90vw}" +
+      "#w4-captions.show{display:block}" +
+      "#w4-panel{position:fixed;inset:0;z-index:60;background:rgba(4,6,8,.88);display:none;" +
+      "overflow:auto;padding:28px 16px}#w4-panel.show{display:block}" +
+      ".w4-card{max-width:640px;margin:0 auto;background:#10161a;border:1px solid #2a3a40;" +
+      "padding:24px 28px;color:#dfe8e2;line-height:1.65;font-size:14.5px}" +
+      ".w4-card h2{letter-spacing:.18em;color:#ffb52e;margin:0 0 12px;font-size:19px}" +
+      ".w4-card h4{letter-spacing:.14em;color:#7fe8f2;margin:16px 0 5px;font-size:12px}" +
+      ".w4-card .dim{opacity:.65;font-size:12.5px}" +
+      ".w4-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:4px 0}" +
+      ".w4-row button{background:#1a242a;border:1px solid #3a4a52;color:#e8e2d4;padding:4px 14px;" +
+      "cursor:pointer;font:inherit;min-width:96px}.w4-row button.listening{border-color:#ffb52e;color:#ffb52e}" +
+      ".w4-btnrow{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}" +
+      ".w4-btnrow button{background:#1a242a;border:1px solid #3a4a52;color:#e8e2d4;padding:7px 14px;cursor:pointer;font:inherit}" +
+      "#w4-crash{position:fixed;inset:0;z-index:90;background:rgba(10,2,2,.82);display:flex;" +
+      "align-items:center;justify-content:center;padding:16px}" +
+      ".w4-crash-card{background:#181014;border:1px solid #ff5a3c;padding:24px 28px;color:#f2e2da;" +
+      "max-width:440px;text-align:center;line-height:1.6}.w4-crash-card h3{color:#ff8a5c;letter-spacing:.14em}" +
+      ".w4-dim{opacity:.6;font-size:12px}" +
+      "body.w4-flash-reduce #damage-flash{transition:opacity .35s}" +
+      "#danger .w4-shape{font-size:15px;margin-right:6px}";
+    document.head.appendChild(style);
+  });
+
+  /* ---------- captions ---------- */
+  var captionEl = document.createElement("div");
+  captionEl.id = "w4-captions";
+  document.body.appendChild(captionEl);
+  var captionUntil = 0;
+  function caption(text, ms) {
+    if (!a11y.captions) return;
+    captionEl.textContent = text;
+    captionEl.classList.add("show");
+    captionUntil = performance.now() + (ms || 2600);
+  }
+  var SFX_CAPTIONS = { bank: "[loot banked]", quota: "[quota met]", alarm: "[alarm]",
+    gate: "[heavy gate grinding]", switch: "[power routing clunks]", hurt: "[you are hit]",
+    growl: "[something growls nearby]", sting: "[danger sting]", zap: "[stun device fires]",
+    whisper: "[papery whisper, close]", win: "[shift complete]", fail: "[shift failed]",
+    heavyDrop: "[heavy loot crashes down]", rattle: "[bars rattle]" };
+  var baseSfx = sfx;
+  sfx = function (name) {
+    baseSfx(name);
+    if (SFX_CAPTIONS[name]) caption(SFX_CAPTIONS[name]);
+    if (name === "win") stinger(true);
+    if (name === "fail") stinger(false);
+  };
+  function bearingWord(x, z) {
+    var dx = x - player.pos.x, dz = z - player.pos.z;
+    var fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    var dot = (fx * dx + fz * dz) / (Math.hypot(dx, dz) || 1);
+    var cross = fx * dz - fz * dx;
+    if (dot > 0.7) return "ahead";
+    if (dot < -0.7) return "behind you";
+    return cross > 0 ? "to your left" : "to your right";
+  }
+  var captionAt = 0;
+  function monsterCaptions(now) {
+    if (!a11y.captions || gameState !== "playing" || now < captionAt) return;
+    var pts = [["THE FOREMAN", monster.pos, true],
+      ["THE AUDITOR", auditor.pos, auditor.active]];
+    safe(function () {
+      X.beasts.forEach(function (b) { pts.push([b.name, b.pos, b.active]); });
+      var w3 = window.DeadShiftW3;
+      if (w3) { pts.push(["THE SURGEON", w3.surgeon.pos, w3.surgeon.active]);
+        pts.push(["THE STATIC", w3.static.pos, w3.static.active]); }
+      if (typeof W2 !== "undefined" && W2.twin)
+        pts.push(["THE TWIN AUDITOR", W2.twin.pos, W2.twin.active]);
+    });
+    var best = null, bestD = 22;
+    pts.forEach(function (p) {
+      if (!p[2]) return;
+      var d = Math.hypot(player.pos.x - p[1].x, player.pos.z - p[1].z);
+      if (d < bestD) { bestD = d; best = p; }
+    });
+    if (best) {
+      captionAt = now + 4200;
+      caption("[" + best[0] + " " + bearingWord(best[1].x, best[1].z) +
+        ", " + Math.round(bestD) + "m]", 3000);
+    }
+  }
+
+  /* ---------- audio: room tones per map + stingers + vocal identity ---------- */
+  var roomTone = null, roomToneMap = "";
+  function roomToneTick() {
+    if (!audioCtx || !masterGain) return;
+    var map = (window.DeadShiftW3 && window.DeadShiftW3.currentMap()) || "quarry";
+    var want = gameState === "playing" && !muted;
+    if (want && (!roomTone || roomToneMap !== map)) {
+      stopRoomTone();
+      roomToneMap = map;
+      var osc = audioCtx.createOscillator(), g = audioCtx.createGain(),
+          f = audioCtx.createBiquadFilter();
+      if (map === "derelict") {          /* hull groan + bilge drip bed */
+        osc.type = "sine"; osc.frequency.value = 43;
+        f.type = "lowpass"; f.frequency.value = 130;
+      } else if (map === "station") {    /* sterile electrical hum */
+        osc.type = "sawtooth"; osc.frequency.value = 59;
+        f.type = "lowpass"; f.frequency.value = 180;
+      } else {                            /* quarry: deep air */
+        osc.type = "sine"; osc.frequency.value = 36;
+        f.type = "lowpass"; f.frequency.value = 100;
+      }
+      g.gain.value = 0;
+      osc.connect(f); f.connect(g); g.connect(masterGain);
+      osc.start();
+      roomTone = { osc: osc, gain: g };
+    }
+    if (roomTone)
+      roomTone.gain.gain.setTargetAtTime(want ? 0.011 : 0, audioCtx.currentTime, 0.5);
+  }
+  function stopRoomTone() {
+    if (!roomTone) return;
+    try { roomTone.osc.stop(); } catch (e) {}
+    roomTone = null; roomToneMap = "";
+  }
+  var stingerAt = 0;
+  function stinger(won) {
+    if (!audioCtx || muted) return;
+    var now = performance.now();
+    if (now - stingerAt < 3000) return;
+    stingerAt = now;
+    if (won) {  /* extraction: airlock hiss + rising fifth */
+      noiseBurst(0.9, 2400, 0.07, "bandpass");
+      [392, 587, 784].forEach(function (f, i) {
+        setTimeout(function () { blip(f, 0.5, "triangle", 0.13); }, 180 + i * 170);
+      });
+    } else {    /* fail: descending minor, ship bell */
+      [330, 262, 196].forEach(function (f, i) {
+        setTimeout(function () { blip(f, 0.65, "sine", 0.14, f * 0.99); }, i * 260);
+      });
+      noiseBurst(1.4, 300, 0.05);
+    }
+  }
+  /* per-monster vocal identity captions + proximity ticks (laptop-safe
+     midrange, nothing below 300Hz carries information alone) */
+  var voiceAt = {};
+  function vocalTick(now) {
+    if (gameState !== "playing" || !audioCtx || muted) return;
+    var defs = [
+      ["foreman", monster.pos, true, function (v) { blip(196, 0.28, "sawtooth", 0.05 * v, 147); }, "[pickaxe drags on stone]"],
+      ["auditor", auditor.pos, auditor.active, function (v) { noiseBurst(0.3, 3000, 0.05 * v, "bandpass"); }, "[paper shuffles]"]
+    ];
+    safe(function () {
+      X.beasts.forEach(function (b) {
+        defs.push([b.kind, b.pos, b.active, function (v) {
+          if (b.kind === "hush") noiseBurst(0.05, 2600, 0.09 * v, "bandpass");
+          else blip(1560, 0.12, "sine", 0.04 * v, 1170);
+        }, b.kind === "hush" ? "[clicking in the dark]" : "[wings overhead]"]);
+      });
+      var w3 = window.DeadShiftW3;
+      if (w3) {
+        defs.push(["surgeon", w3.surgeon.pos, w3.surgeon.active,
+          function (v) { blip(1046, 0.09, "sine", 0.06 * v); }, "[heart monitor beeps]"]);
+        defs.push(["static", w3.static.pos, w3.static.active,
+          function (v) { noiseBurst(0.2, 4600, 0.07 * v, "highpass"); }, "[static hiss]"]);
+      }
+    });
+    defs.forEach(function (d) {
+      if (!d[2]) return;
+      var dist = Math.hypot(player.pos.x - d[1].x, player.pos.z - d[1].z);
+      if (dist > 18 || now < (voiceAt[d[0]] || 0)) return;
+      voiceAt[d[0]] = now + 2600 + Math.random() * 1800;
+      d[3](Math.max(0.15, 1 - dist / 18));
+      if (dist < 13) caption(d[4] + " — " + bearingWord(d[1].x, d[1].z), 2400);
+    });
+  }
+
+  /* ---------- tutorial: first-shift guided checklist ---------- */
+  var tutEl = document.createElement("div");
+  tutEl.id = "w4-tutorial";
+  document.body.appendChild(tutEl);
+  var tutorial = { active: false, step: 0, sawTorch: false };
+  var TUT_STEPS = [
+    "Follow the doorway out of the spawn room",
+    "Find glowing loot — press E to pick it up",
+    "Carry it back to the extraction pad to bank it",
+    "Press F — your torch is life. Some things see it too",
+    "Bank the quota, stand on the pad, HOLD E to extract"
+  ];
+  function tutorialWanted() {
+    return !save.tutorialDone && save.day <= 1 &&
+      (!save.career || save.career.shifts === 0);
+  }
+  function startTutorial(force) {
+    if (!force && !tutorialWanted()) return;
+    tutorial.active = true; tutorial.step = 0; tutorial.sawTorch = false;
+    renderTutorial();
+    logEvent("tutorial", "start");
+  }
+  function endTutorial(done) {
+    tutorial.active = false;
+    tutEl.classList.remove("show");
+    if (done) { save.tutorialDone = true; persistSave(); }
+    logEvent("tutorial", done ? "complete" : "skipped");
+  }
+  function renderTutorial() {
+    if (!tutorial.active) { tutEl.classList.remove("show"); return; }
+    var html = "<h4>◈ FIRST SHIFT — COMPANY TRAINING</h4>";
+    TUT_STEPS.forEach(function (t, i) {
+      html += "<div class='" + (i < tutorial.step ? "done" : "") + "'>" +
+        (i < tutorial.step ? "✓ " : i === tutorial.step ? "▸ " : "· ") + esc(t) + "</div>";
+    });
+    html += "<button type='button' id='w4-tut-skip'>SKIP TRAINING</button>";
+    tutEl.innerHTML = html;
+    tutEl.classList.add("show");
+    var skip = $("w4-tut-skip");
+    if (skip) skip.addEventListener("click", function () { endTutorial(true); });
+  }
+  function tutorialTick() {
+    if (!tutorial.active || gameState !== "playing") return;
+    var before = tutorial.step;
+    if (tutorial.step === 0 && !inSpawnSafeZone(player.pos.x, player.pos.z)) tutorial.step = 1;
+    if (tutorial.step === 1 && carrying) tutorial.step = 2;
+    if (tutorial.step === 2 && bankedMoney > 0) tutorial.step = 3;
+    if (tutorial.step === 3 && tutorial.sawTorch) tutorial.step = 4;
+    if (tutorial.step === 4 && quotaMet) {
+      toast("◈ TRAINING COMPLETE — STAND ON THE PAD AND HOLD E. GOOD LUCK, MINER.", 5000);
+      endTutorial(true);
+      return;
+    }
+    if (tutorial.step !== before) renderTutorial();
+  }
+  var baseSetFlash = setFlashlight;
+  setFlashlight = function (on) { baseSetFlash(on); if (on) tutorial.sawTorch = true; };
+
+  /* ---------- save export / import / backup / bug bundle ---------- */
+  function exportCode() {
+    var payload = { game: "DEAD SHIFT", version: VERSION, exportedDay: save.day,
+      save: save, settings: settings, a11y: a11y, binds: binds };
+    return "DS4." + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+  }
+  function importCode(code) {
+    code = String(code || "").trim();
+    if (code.indexOf("DS4.") !== 0) throw new Error("Not a DEAD SHIFT save code");
+    var payload = JSON.parse(decodeURIComponent(escape(atob(code.slice(4)))));
+    if (!payload || payload.game !== "DEAD SHIFT" || !payload.save)
+      throw new Error("Save code is damaged");
+    /* auto backup slot before overwriting anything */
+    try { window.localStorage.setItem("deadShiftSaveBackupV1",
+      window.localStorage.getItem(SAVE_KEY) || JSON.stringify(save)); } catch (e) {}
+    save = sanitizeSave(payload.save);
+    persistSave();
+    if (payload.settings) {
+      ["sens", "fov", "volume", "musicVol", "reduceMotion", "showPerf"].forEach(function (k) {
+        if (payload.settings[k] !== undefined) settings[k] = payload.settings[k];
+      });
+      if (Array.isArray(payload.settings.seenTips)) settings.seenTips = payload.settings.seenTips;
+      persistSettings(); safe(syncSettingsUI); safe(applyVolumeSettings); safe(applyFov);
+    }
+    if (payload.a11y) { a11y.captions = !!payload.a11y.captions;
+      a11y.flashReduce = !!payload.a11y.flashReduce;
+      a11y.shapeDanger = payload.a11y.shapeDanger !== false; persistA11y(); }
+    if (payload.binds) ACTIONS.forEach(function (a) {
+      if (typeof payload.binds[a[0]] === "string") binds[a[0]] = payload.binds[a[0]];
+    }), persistBinds();
+    safe(function () { resetGame(); refreshStartProgress(); });
+    if (gameState === "hq") safe(renderHQ);
+    logEvent("save", "imported day " + save.day);
+    return save;
+  }
+  function bugBundle() {
+    var fps = 0;
+    safe(function () { fps = Math.round(1000 / Math.max(1, perfMs())); });
+    return ["DEAD SHIFT BUG REPORT", VERSION,
+      "map: " + ((window.DeadShiftW3 && window.DeadShiftW3.currentMap()) || "quarry") +
+        " · day " + save.day + " · state " + gameState,
+      "quality: " + (typeof GFX !== "undefined" ? GFX.quality() : "?") +
+        " · fps~" + fps + " · ua: " + navigator.userAgent.slice(0, 90),
+      "settings: sens " + settings.sens + " fov " + settings.fov +
+        " vol " + settings.volume + " music " + settings.musicVol +
+        " reduceMotion " + settings.reduceMotion +
+        " captions " + a11y.captions + " flashReduce " + a11y.flashReduce,
+      "recent events:",
+      eventLog.slice(-25).map(function (e) {
+        return "  +" + e.t + "s " + e.kind + " " + e.detail;
+      }).join("\n") || "  (none)"
+    ].join("\n");
+  }
+  var frameMs = 16;
+  function perfMs() { return frameMs; }
+  function copyText(text, okMsg) {
+    function done() { toast(okMsg, 3200); }
+    if (navigator.clipboard && navigator.clipboard.writeText)
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    else { fallbackCopy(text); done(); }
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    ta.remove();
+  }
+
+  /* ---------- panels: help / credits / changelog / a11y / data ---------- */
+  var panel = document.createElement("div");
+  panel.id = "w4-panel";
+  document.body.appendChild(panel);
+  function openPanel(html) {
+    panel.innerHTML = "<div class='w4-card'>" + html +
+      "<div class='w4-btnrow'><button type='button' id='w4-close'>CLOSE</button></div></div>";
+    panel.classList.add("show");
+    $("w4-close").addEventListener("click", closePanel);
+  }
+  function closePanel() { panel.classList.remove("show"); listeningFor = null; }
+  panel.addEventListener("click", function (e) { if (e.target === panel) closePanel(); });
+
+  function helpHTML() {
+    return "<h2>HOW TO PLAY</h2>" +
+      "<p>Clock in at <b>HQ</b>, drop into a location, bank the day's <b>loot quota</b> " +
+      "on the extraction pad before the clock runs out, then stand on the pad and " +
+      "<b>hold E</b> to extract. Payout buys gear. Every day is harder. Fail and you " +
+      "keep bank + gear, but the day's loot is gone.</p>" +
+      "<h4>LOCATIONS</h4><p><b>The Quarry</b> — the campaign: Seal Stones, the Hollows, " +
+      "the Reliquary, the Heart. <b>Research Station 09</b> — +15% payout, the Surgeon " +
+      "and the Static. <b>The Derelict</b> — +25% payout, +10% quota, flooded decks, " +
+      "the Hush and the Static. The finale always runs in the Quarry.</p>" +
+      "<h4>EVERY HAZARD HAS A RULE</h4><p>Foreman: sight, sound, light — break line of " +
+      "sight, go dark, go quiet. Auditor + Static: move only unobserved — face them. " +
+      "Hush: blind, hunts sound — crouch or feed it a flare. Moth: hunts your torch — " +
+      "kill the light. Surgeon: smells blood — heal to full. Twin Auditor: peripheral " +
+      "vision does not count.</p>" +
+      "<h4>CONTROLS</h4><p>" + ACTIONS.map(function (a) {
+        return esc(a[1]) + " <b>" + codeLabel(binds[a[0]]) + "</b>";
+      }).join(" · ") + " · Mouse look · Esc pause.</p>" +
+      "<h4>CO-OP</h4><p>Up to 4 miners, room codes, host picks location and day. " +
+      "The host's tab is the server — keep it open. Everyone gets paid.</p>";
+  }
+  function creditsHTML() {
+    return "<h2>CREDITS</h2>" +
+      "<p><b>DEAD SHIFT</b> — a Shiftwork Recovery Co. production.</p>" +
+      "<h4>SHIFTWORK RECOVERY CO.</h4><p>Design, code, art direction, audio and " +
+      "monster wrangling: the Company. Field testing: the crew. The Foreman, the " +
+      "Auditor, the Hush, the Moth, the Surgeon and the Static appear courtesy of " +
+      "the deep.</p>" +
+      "<p>Built with Three.js and PeerJS. Every texture, model and note of music is " +
+      "procedurally generated in your browser — no downloads, no accounts, no tracking.</p>" +
+      "<p class='dim'>" + VERSION + " · Solo or crew of up to four · " +
+      "The company thanks you for your shift.</p>";
+  }
+  function changelogHTML() {
+    return "<h2>CHANGELOG</h2>" +
+      "<h4>WAVE 4 · BUILD 1.4.0 — SHIP IT LIKE A STUDIO</h4><p>The Derelict, a third " +
+      "location (+25% payout). First-shift training. Remappable keys, captions, " +
+      "flash reduction, shape-coded danger warnings. Save export/import with backup " +
+      "slot, bug-report bundle, credits, help, this changelog. Motion sensor now " +
+      "pings the Surgeon and the Static. Room tones per location, extraction and " +
+      "fail stingers, crash guard that preserves your save.</p>" +
+      "<h4>WAVE 3 · BUILD 1.3.0 — SECOND SHIFT</h4><p>Research Station 09, the " +
+      "Surgeon, the Static, HQ evidence board, station field notes.</p>" +
+      "<h4>WAVE 2 · BUILD 1.2.0 — THE REPLAYABILITY ENGINE</h4><p>Career levels, " +
+      "contracts, difficulty, motion sensor, decoy, med-gel, Twin Auditor, voice.</p>" +
+      "<h4>WAVE 1 · BUILD 1.1.0</h4><p>Presentation pass: atmosphere, adaptive " +
+      "music, game feel. Before that: the Quarry, HQ/store, east wing, the Auditor, " +
+      "the Hollows, the Reliquary, the Heart, co-op room codes.</p>";
+  }
+  function renderA11yPanel() {
+    var rows = ACTIONS.map(function (a) {
+      return "<div class='w4-row'><span>" + esc(a[1]) + "</span>" +
+        "<button type='button' data-bind='" + a[0] + "'" +
+        (listeningFor === a[0] ? " class='listening'" : "") + ">" +
+        (listeningFor === a[0] ? "PRESS A KEY…" : codeLabel(binds[a[0]])) + "</button></div>";
+    }).join("");
+    openPanel("<h2>ACCESSIBILITY + KEYS</h2>" +
+      "<div class='w4-row'><span>Audio captions (monster direction + events)</span>" +
+      "<button type='button' id='w4-cap'>" + (a11y.captions ? "ON" : "OFF") + "</button></div>" +
+      "<div class='w4-row'><span>Reduce flashing (damage/stun/alarm)</span>" +
+      "<button type='button' id='w4-flash'>" + (a11y.flashReduce ? "ON" : "OFF") + "</button></div>" +
+      "<div class='w4-row'><span>Shape-coded danger warnings (not colour-only)</span>" +
+      "<button type='button' id='w4-shape'>" + (a11y.shapeDanger ? "ON" : "OFF") + "</button></div>" +
+      "<h4>KEY BINDINGS — CLICK, THEN PRESS A KEY (CONFLICTS SWAP)</h4>" + rows +
+      "<div class='w4-btnrow'><button type='button' id='w4-keys-reset'>RESET KEYS</button></div>");
+    $("w4-cap").addEventListener("click", function () {
+      a11y.captions = !a11y.captions; persistA11y(); renderA11yPanel();
+      if (a11y.captions) caption("[captions on]", 2000);
+    });
+    $("w4-flash").addEventListener("click", function () {
+      a11y.flashReduce = !a11y.flashReduce; persistA11y(); applyFlashSetting(); renderA11yPanel();
+    });
+    $("w4-shape").addEventListener("click", function () {
+      a11y.shapeDanger = !a11y.shapeDanger; persistA11y(); renderA11yPanel();
+    });
+    $("w4-keys-reset").addEventListener("click", function () {
+      ACTIONS.forEach(function (a) { binds[a[0]] = a[2]; });
+      persistBinds(); renderA11yPanel(); toast("KEYS RESET TO DEFAULT", 2000);
+    });
+    panel.querySelectorAll("[data-bind]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        listeningFor = btn.getAttribute("data-bind");
+        renderA11yPanel();
+      });
+    });
+  }
+  function renderDataPanel() {
+    openPanel("<h2>SAVE DATA</h2>" +
+      "<p>Day " + save.day + " · bank $" + save.bank + ". Export a code to move your " +
+      "save between browsers or keep a backup. Importing first stashes your current " +
+      "save in a backup slot.</p>" +
+      "<div class='w4-btnrow'>" +
+      "<button type='button' id='w4-export-copy'>COPY SAVE CODE</button>" +
+      "<button type='button' id='w4-export-file'>DOWNLOAD SAVE FILE</button>" +
+      "<button type='button' id='w4-bug'>COPY BUG REPORT</button></div>" +
+      "<h4>IMPORT</h4><p class='dim'>Paste a save code, or pick a save file.</p>" +
+      "<textarea id='w4-import-text' rows='4' style='width:100%;background:#0a0f12;color:#dfe8e2;" +
+      "border:1px solid #3a4a52;padding:8px;font:12px monospace' placeholder='DS4.…'></textarea>" +
+      "<div class='w4-btnrow'><button type='button' id='w4-import-btn'>IMPORT CODE</button>" +
+      "<label style='background:#1a242a;border:1px solid #3a4a52;padding:7px 14px;cursor:pointer'>" +
+      "IMPORT FILE<input type='file' id='w4-import-file' accept='.txt,.json' style='display:none'></label>" +
+      "<button type='button' id='w4-restore'>RESTORE BACKUP SLOT</button></div>" +
+      "<p class='dim' id='w4-data-msg'></p>");
+    function msg(t) { var m = $("w4-data-msg"); if (m) m.textContent = t; }
+    $("w4-export-copy").addEventListener("click", function () {
+      copyText(exportCode(), "SAVE CODE COPIED — KEEP IT SOMEWHERE SAFE");
+    });
+    $("w4-export-file").addEventListener("click", function () {
+      var blob = new Blob([exportCode()], { type: "text/plain" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "dead-shift-save-day" + save.day + ".txt";
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      msg("Save file downloaded.");
+    });
+    $("w4-bug").addEventListener("click", function () {
+      copyText(bugBundle(), "BUG REPORT COPIED — NO PERSONAL DATA IN IT");
+    });
+    $("w4-import-btn").addEventListener("click", function () {
+      try {
+        importCode($("w4-import-text").value);
+        msg("Imported. Day " + save.day + ", bank $" + save.bank + ". Backup slot holds your old save.");
+        toast("SAVE IMPORTED — DAY " + save.day, 3000);
+      } catch (err) { msg("Import failed: " + err.message); }
+    });
+    $("w4-import-file").addEventListener("change", function (e) {
+      var f = e.target.files && e.target.files[0];
+      if (!f) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          importCode(String(reader.result));
+          msg("Imported from file. Day " + save.day + ".");
+          toast("SAVE IMPORTED — DAY " + save.day, 3000);
+        } catch (err) { msg("Import failed: " + err.message); }
+      };
+      reader.readAsText(f);
+    });
+    $("w4-restore").addEventListener("click", function () {
+      try {
+        var backup = window.localStorage.getItem("deadShiftSaveBackupV1");
+        if (!backup) { msg("Backup slot is empty."); return; }
+        save = sanitizeSave(JSON.parse(backup));
+        persistSave();
+        safe(function () { resetGame(); refreshStartProgress(); });
+        if (gameState === "hq") safe(renderHQ);
+        msg("Backup restored. Day " + save.day + ", bank $" + save.bank + ".");
+      } catch (err) { msg("Restore failed: " + err.message); }
+    });
+  }
+
+  /* ---------- inject menu buttons (start + HQ) ---------- */
+  function menuButtons(host, prefix) {
+    if (!host || $(prefix + "-w4")) return;
+    var row = document.createElement("div");
+    row.id = prefix + "-w4";
+    row.className = "w4-btnrow";
+    row.style.justifyContent = "center";
+    [["HOW TO PLAY", function () { openPanel(helpHTML()); }],
+     ["ACCESSIBILITY + KEYS", renderA11yPanel],
+     ["SAVE DATA", renderDataPanel],
+     ["CHANGELOG", function () { openPanel(changelogHTML()); }],
+     ["CREDITS", function () { openPanel(creditsHTML()); }]].forEach(function (d) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = d[0];
+      b.addEventListener("click", function () { safe(ensureAudio); sfx("click"); d[1](); });
+      row.appendChild(b);
+    });
+    host.appendChild(row);
+  }
+  safe(function () {
+    var startPanel = document.querySelector("#start-overlay .panel");
+    if (startPanel) menuButtons(startPanel, "start");
+  });
+  var baseRenderHQ4 = renderHQ;
+  renderHQ = function () {
+    baseRenderHQ4();
+    safe(function () {
+      var host = $("hq-overlay") && ($("hq-overlay").querySelector(".hq-panel") || $("hq-overlay").querySelector(".panel"));
+      if (host && !$("hq-w4")) {
+        menuButtons(host, "hq");
+        var row = $("hq-w4");
+        var b = document.createElement("button");
+        b.type = "button"; b.textContent = "REPLAY TRAINING";
+        b.addEventListener("click", function () {
+          save.tutorialDone = false; persistSave();
+          toast("◈ TRAINING ARMED — IT RUNS ON YOUR NEXT SHIFT", 3200);
+        });
+        if (row) row.appendChild(b);
+      }
+    });
+  };
+
+  /* ---------- flash reduction + shape-coded danger ---------- */
+  function applyFlashSetting() {
+    document.body.classList.toggle("w4-flash-reduce", a11y.flashReduce);
+  }
+  applyFlashSetting();
+  var SHAPES = [["FOREMAN", "▲"], ["AUDITOR", "■"], ["HUSH", "●"], ["MOTH", "◆"],
+    ["SURGEON", "✚"], ["STATIC", "▦"], ["PAPERWORK", "■"], ["WINGS", "◆"],
+    ["CLICKING", "●"], ["MONITOR", "✚"]];
+  function dangerShapeTick() {
+    if (!a11y.shapeDanger) return;
+    var elx = $("danger");
+    if (!elx || !elx.classList.contains("show")) return;
+    var text = elx.textContent;
+    if (text.indexOf("▲") === 0 || text.indexOf("■") === 0 || text.indexOf("●") === 0 ||
+        text.indexOf("◆") === 0 || text.indexOf("✚") === 0 || text.indexOf("▦") === 0) return;
+    for (var i = 0; i < SHAPES.length; i++) {
+      if (text.indexOf(SHAPES[i][0]) >= 0) {
+        elx.textContent = SHAPES[i][1] + " " + text;
+        return;
+      }
+    }
+  }
+  function flashTick() {
+    if (!a11y.flashReduce) return;
+    var df = $("damage-flash");
+    if (df && parseFloat(df.style.opacity || "0") > 0.35) df.style.opacity = "0.35";
+    safe(function () { if (stunFlash && stunFlash.intensity > 14) stunFlash.intensity = 14; });
+    safe(function () { if (shake > 0.35) shake = 0.35; });
+  }
+
+  /* ---------- wraps: begin / finish ---------- */
+  var baseBegin4 = beginPlay;
+  beginPlay = function (mode) {
+    baseBegin4(mode);
+    safe(function () {
+      logEvent("shift", "begin day " + save.day + " " +
+        ((window.DeadShiftW3 && window.DeadShiftW3.currentMap()) || "quarry"));
+      if (!mpActive() || mpIsHost()) startTutorial(false);
+      else if (!save.tutorialDone) startTutorial(false);
+    });
+  };
+  var baseFinish4 = finishShift;
+  finishShift = function (won, titleHtml, reason) {
+    baseFinish4(won, titleHtml, reason);
+    safe(function () {
+      logEvent("shift", won ? "extracted" : "failed");
+      if (tutorial.active) endTutorial(won);
+      caption(won ? "[extraction complete]" : "[shift failed]", 4000);
+    });
+  };
+
+  /* ---------- master tick + perf/leak guard ---------- */
+  var lastTick = performance.now(), lastFrame = performance.now(), leakAt = 0;
+  (function frameWatch(now) {
+    requestAnimationFrame(frameWatch);
+    var dt = now - lastFrame; lastFrame = now;
+    if (dt > 0 && dt < 250) frameMs = frameMs * 0.95 + dt * 0.05;
+  })(performance.now());
+  setInterval(function () {
+    var now = performance.now();
+    safe(function () {
+      tutorialTick();
+      monsterCaptions(now);
+      vocalTick(now);
+      roomToneTick();
+      dangerShapeTick();
+      flashTick();
+      if (captionUntil && now > captionUntil) {
+        captionEl.classList.remove("show"); captionUntil = 0;
+      }
+      /* long-session guard: cap transient arrays that only grow */
+      if (now > leakAt) {
+        leakAt = now + 30000;
+        if (eventLog.length > 60) eventLog.splice(0, eventLog.length - 60);
+        logEvent("perf", "fps~" + Math.round(1000 / Math.max(1, frameMs)) +
+          " quality " + (typeof GFX !== "undefined" ? GFX.quality() : "?"));
+      }
+    });
+  }, 120);
+
+  safe(function () {
+    var v = $("version-tag");
+    if (v) v.textContent = VERSION;
+  });
+  logEvent("boot", VERSION);
+  window.DeadShiftW4 = { version: VERSION, a11y: a11y, binds: binds, actions: ACTIONS,
+    exportCode: exportCode, importCode: importCode, bugBundle: bugBundle,
+    startTutorial: startTutorial, tutorial: tutorial, caption: caption,
+    openHelp: function () { openPanel(helpHTML()); },
+    openCredits: function () { openPanel(creditsHTML()); },
+    openChangelog: function () { openPanel(changelogHTML()); },
+    openA11y: renderA11yPanel, openData: renderDataPanel, closePanel: closePanel,
+    eventLog: eventLog, showCrash: showCrash };
+  return window.DeadShiftW4;
 })();
 
 /* Start the render loop after DOMContentLoaded: the first frame pays
