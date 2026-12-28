@@ -711,7 +711,7 @@
       Batteries glow blue. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
-    <div class="version-tag" id="version-tag">WAVE 6 · BUILD 1.6.0 · PROTOCOL 3</div>
+    <div class="version-tag" id="version-tag">WAVE 7 · BUILD 1.7.0 · PROTOCOL 3</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -4339,6 +4339,7 @@ function showLockPrompt(fromPause, msg) {
 /* Enter play (or resume) with drag-to-look from wherever we are. */
 function startDragPlay(fromPause, announce) {
   hideLockPrompt();
+  if (gameState === "ship") { lookMode = "drag"; return; }   // Wave 7 hub
   if (gameState === "playing" && !localPaused) {
     lookMode = "drag";   // already in the shift (e.g. chat relock failed)
   } else if (mpActive() && localPaused) {
@@ -6905,7 +6906,7 @@ function animate(now) {
     updateMusicState(false);
     if (gameState === "menu" || gameState === "hq" || gameState === "won" ||
         gameState === "lobby") menuCamera(now);
-    gloveGroup.visible = (gameState === "playing" || gameState === "paused") && !localDead;
+    gloveGroup.visible = (gameState === "playing" || gameState === "paused" || gameState === "ship") && !localDead;
     if (stunArcTimer > 0) {
       stunArcTimer -= frameDt;
       stunArc.material.opacity = Math.max(0, stunArcTimer / 0.28) * (flashReduceOn ? 0.45 : 0.95);
@@ -8848,7 +8849,7 @@ function applyShiftEnd(won, titleHtml, reason, result) {
           shiftConfigFor(save.day, connectedCrew().length).quota + " FOR THIS CREW"
         : "YOUR DAY STAYS <b>DAY " + save.day + "</b> · THE HOST ADVANCES TO DAY " +
           (finishedDay + 1));
-    document.getElementById("restart-btn").innerHTML = "▶&nbsp; RETURN TO LOBBY";
+    document.getElementById("restart-btn").innerHTML = "▶&nbsp; RETURN TO SHIP";
     hideOverlays();
     document.getElementById("win-overlay").classList.remove("hidden");
   } else {
@@ -8864,7 +8865,7 @@ function applyShiftEnd(won, titleHtml, reason, result) {
       "BANK <b>$" + save.bank + "</b> AND GEAR KEPT · " +
       (mpIsHost() ? "RETRY <b>DAY " + save.day + "</b> WITH THE CREW"
                   : "THE HOST CAN RETRY DAY " + finishedDay + " WITH THE CREW");
-    document.getElementById("restart-btn-fail").innerHTML = "▶&nbsp; RETURN TO LOBBY";
+    document.getElementById("restart-btn-fail").innerHTML = "▶&nbsp; RETURN TO SHIP";
     hideOverlays();
     document.getElementById("fail-overlay").classList.remove("hidden");
   }
@@ -15135,6 +15136,7 @@ var W4 = (function () {
   }
   function changelogHTML() {
     return "<h2>CHANGELOG</h2>" +
+      "<h4>WAVE 7 · BUILD 1.7.0 — THE SHIP</h4><p>Everyone spawns aboard the SSV Clockwork: walk the cabin, pick a destination at the nav console (planet in the window), ready up, pull the land lever. Bunks, store/evidence/locker terminals, trophy shelf, crew votes. Menus stay as a fast path.</p>" +
       "<h4>WAVE 6 · BUILD 1.6.0 — CLEAR AIR</h4><p>Dust cut hard (atmosphere setting: Off/Low/High, Low default). Keyboard/mouse polish: optional mouse smoothing, wheel-swap debounce, solo ping, alt-tab pause. Spatial monster audio with headphone/laptop presets, animation and windup readability pass, uniform difficulty scaling for the Auditor/Hush/Moth, three new contracts, weekly Company Directive, HQ trophy shelf.</p>" +
       "<h4>WAVE 4 · BUILD 1.4.0 — SHIP IT LIKE A STUDIO</h4><p>The Derelict, a third " +
       "location (+25% payout). First-shift training. Remappable keys, captions, " +
@@ -16567,6 +16569,905 @@ var DeadShiftW6 = (function () {
   return window.DeadShiftW6;
 })();
 
+
+
+/* =====================================================================
+   WAVE 7 — THE SHIP (protocol 3 unchanged, additive)
+   Lethal Company-style hub: the crew spawns aboard the SSV Clockwork,
+   walks the cabin, picks a destination on the nav console (planet in
+   the window + hologram), readies up, and pulls the land lever.
+   Ship presence rides additive t:"ship"/t:"shipCrew" messages; old
+   protocol-3 clients ignore them and still land via the start payload.
+   Menus (HQ/lobby) remain one click away — the ship is the default
+   hub, never a maze.
+   ===================================================================== */
+var W7 = (function () {
+  var VERSION = "WAVE 7 · BUILD 1.7.0 · PROTOCOL 3";
+  function $(id) { return document.getElementById(id); }
+  function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
+  function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
+
+  var OX = 0, OZ = 92;                 // ship centre, clear of every map
+  var DEST = {
+    quarry:   { id: "quarry", name: "THE QUARRY", sub: "KEPLER-9 · ABANDONED MINE",
+      hazard: "III", payout: "×1.00", quota: "standard",
+      color: 0xc98a4a, css: "radial-gradient(circle at 35% 32%,#f0c98a,#b97a3e 45%,#5e3a1c 78%,#2a1a0c)",
+      desc: "The original mine. Seal Stones, the Hollows, the Reliquary — the campaign lives here." },
+    station:  { id: "station", name: "RESEARCH STATION 09", sub: "KEPLER-9 · ORBITAL LAB",
+      hazard: "IV", payout: "×1.15", quota: "+5%",
+      color: 0x3ec6d8, css: "radial-gradient(circle at 35% 32%,#bdf3fa,#3ec6d8 45%,#14606e 78%,#062a33)",
+      desc: "Sterile labs, flooded hydroponics, cryo vaults. The Surgeon and the Static work this floor." },
+    derelict: { id: "derelict", name: "THE DERELICT", sub: "DEEP DRIFT · SSV MERIDIAN",
+      hazard: "V", payout: "×1.25", quota: "+10%",
+      color: 0xd85a3e, css: "radial-gradient(circle at 35% 32%,#fab49a,#d85a3e 45%,#6e2414 78%,#330d06)",
+      desc: "A rusted salvage hulk: flooded lower decks, cargo bay, sealed vault. The Hush and the Static nest here." }
+  };
+  function forecast(mapId, day) {
+    var list = ["Foreman"];
+    if (day >= 2) list.push("Auditor");
+    if (mapId === "quarry") {
+      if (day >= 2) list.push("Hush");
+      if (day >= 4) list.push("Moth");
+      if (day >= 5) list.push("Surgeon");
+      if (day >= 7) list.push("Static");
+    } else if (mapId === "station") {
+      if (day >= 2) list.push("Static");
+      if (day >= 3) list.push("Surgeon");
+    } else {
+      if (day >= 2) list.push("Hush");
+      if (day >= 3) list.push("Static");
+      if (day >= 4) list.push("Moth");
+    }
+    return list.join(" · ");
+  }
+  function hostDay() { return mpIsGuest() ? (mp.hostDay || save.day) : save.day; }
+  function destId() {
+    if (mpIsGuest()) return DEST[mp.hostMap] ? mp.hostMap : "quarry";
+    return DEST[save.map] ? save.map : "quarry";
+  }
+  function finalePending() {
+    return (save.seals || []).filter(Boolean).length === 3 && !save.ended;
+  }
+
+  /* ---------------- ship state ---------------- */
+  var ship = {
+    active: false, built: false, group: null, planet: null, holo: null,
+    stars: null, blinkers: [], screens: [], lever: null,
+    colliders: [], interact: [], prompt: null,
+    velY: 0, grounded: true, bob: 0, landArm: 0, landing: 0,
+    vote: null, votes: {}, emote: 0, emoteKind: "", panel: null,
+    fogWas: null, bgWas: null, hum: null, lastSync: 0
+  };
+  var BUNKS = [
+    { x: OX - 6.4, z: OZ + 2.6 }, { x: OX - 6.4, z: OZ + 0.6 },
+    { x: OX - 6.4, z: OZ - 1.4 }, { x: OX - 6.4, z: OZ - 3.4 }
+  ];
+  function bunkPos(i) {
+    var b = BUNKS[Math.max(0, Math.min(3, i || 0))];
+    return { x: b.x + 1.6, z: b.z };
+  }
+
+  /* ---------------- materials / helpers ---------------- */
+  function smat(color, rough, metal, emissive, ei) {
+    return new THREE.MeshStandardMaterial({ color: color,
+      roughness: rough === undefined ? 0.55 : rough, metalness: metal || 0,
+      emissive: emissive || 0x000000, emissiveIntensity: ei || 0 });
+  }
+  var HULL = null, DARK = null, TRIM = null, GLOWA = null, GLOWT = null, GLOWG = null;
+  function sbox(w, h, d, mat, x, y, z, ry, collide) {
+    var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z); if (ry) m.rotation.y = ry;
+    m.castShadow = true; m.receiveShadow = true;
+    ship.group.add(m);
+    if (collide) ship.colliders.push({ minX: x - w / 2, maxX: x + w / 2,
+                                       minZ: z - d / 2, maxZ: z + d / 2 });
+    return m;
+  }
+  function sign(main, sub, w, x, y, z, ry, bg, fg) {
+    var m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.375),
+      new THREE.MeshStandardMaterial({ map: signTexture(main, sub, bg || "#10181c", fg || "#7fe8f2"),
+        roughness: 0.6, emissive: 0x222222, emissiveIntensity: 0.35 }));
+    m.position.set(x, y, z); m.rotation.y = ry || 0;
+    ship.group.add(m);
+    return m;
+  }
+  function planetTexture(hex) {
+    var c = document.createElement("canvas"); c.width = 512; c.height = 256;
+    var g = c.getContext("2d");
+    var base = new THREE.Color(hex);
+    g.fillStyle = "#" + base.getHexString(); g.fillRect(0, 0, 512, 256);
+    for (var i = 0; i < 260; i++) {
+      var v = 0.55 + Math.random() * 0.9;
+      var col = base.clone().multiplyScalar(v);
+      g.fillStyle = "rgba(" + (col.r * 255 | 0) + "," + (col.g * 255 | 0) + "," +
+                    (col.b * 255 | 0) + "," + (0.25 + Math.random() * 0.5) + ")";
+      g.beginPath();
+      g.ellipse(Math.random() * 512, Math.random() * 256,
+        12 + Math.random() * 70, 5 + Math.random() * 22, Math.random() * 0.6 - 0.3, 0, 6.29);
+      g.fill();
+    }
+    for (var b = 0; b < 7; b++) {           // latitude bands
+      g.fillStyle = "rgba(0,0,0," + (0.05 + Math.random() * 0.12) + ")";
+      g.fillRect(0, Math.random() * 256, 512, 4 + Math.random() * 16);
+    }
+    var t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  function setPlanet(mapId) {
+    if (!ship.planet) return;
+    var d = DEST[mapId] || DEST.quarry;
+    [ship.planet, ship.holo].forEach(function (p) {
+      if (!p) return;
+      if (p.material.map) p.material.map.dispose();
+      p.material.map = planetTexture(d.color);
+      p.material.needsUpdate = true;
+    });
+    if (ship.holo) ship.holo.material.emissive = new THREE.Color(d.color);
+  }
+
+  /* ---------------- build the ship ---------------- */
+  function buildShip() {
+    if (ship.built) return;
+    ship.built = true;
+    ship.group = new THREE.Group();
+    ship.group.visible = false;
+    scene.add(ship.group);
+    HULL = smat(0x8b95a0, 0.45, 0.75); DARK = smat(0x2c3138, 0.6, 0.6);
+    TRIM = smat(0xd8762a, 0.5, 0.4);
+    GLOWA = smat(0x201408, 0.4, 0.2, 0xffb52e, 1.6);
+    GLOWT = smat(0x06222a, 0.4, 0.2, 0x2fd8e8, 1.5);
+    GLOWG = smat(0x062a14, 0.4, 0.2, 0x2effa8, 1.5);
+    var W = 17, D = 12.5, H = 3.6;               // interior x[-8.5,8.5] z[OZ-6.25,OZ+6.25]
+    /* floor / ceiling / walls */
+    sbox(W, 0.2, D, smat(0x3a4048, 0.5, 0.7), OX, -0.1, OZ);
+    sbox(W, 0.2, D, DARK, OX, H + 0.1, OZ);
+    sbox(W, H, 0.3, HULL, OX, H / 2, OZ + D / 2, 0, true);            // south (airlock wall)
+    sbox(0.3, H, D, HULL, OX - W / 2, H / 2, OZ, 0, true);            // west (bunks)
+    sbox(0.3, H, D, HULL, OX + W / 2, H / 2, OZ, 0, true);            // east (terminals)
+    /* north wall with a big window band y[1.1,3.0], x[-5.5,5.5] */
+    sbox(3, H, 0.3, HULL, OX - 7, H / 2, OZ - D / 2, 0, true);
+    sbox(3, H, 0.3, HULL, OX + 7, H / 2, OZ - D / 2, 0, true);
+    sbox(11, 1.1, 0.3, HULL, OX, 0.55, OZ - D / 2, 0, true);
+    sbox(11, 0.6, 0.3, HULL, OX, 3.3, OZ - D / 2, 0, true);
+    var glass = new THREE.Mesh(new THREE.PlaneGeometry(11, 1.9),
+      new THREE.MeshStandardMaterial({ color: 0x9fd8e8, transparent: true, opacity: 0.13,
+        roughness: 0.1, metalness: 0.4, side: THREE.DoubleSide }));
+    glass.position.set(OX, 2.05, OZ - D / 2); ship.group.add(glass);
+    [-5.5, -2.75, 0, 2.75, 5.5].forEach(function (x) {
+      sbox(0.14, 1.9, 0.34, DARK, OX + x, 2.05, OZ - D / 2);
+    });
+    /* hull ribs + trim + floor strips */
+    for (var i = -3; i <= 3; i++) {
+      sbox(0.18, H, 0.18, TRIM, OX + i * 2.4, H / 2, OZ + D / 2 - 0.25);
+      sbox(2.2, 0.06, 0.3, GLOWT, OX + i * 2.4, 0.03, OZ - 3.4);
+    }
+    sbox(W - 1, 0.08, 0.12, GLOWA, OX, 3.35, OZ + D / 2 - 0.2);
+    /* lights */
+    [[-5, -3], [5, -3], [-5, 3], [5, 3], [0, 0]].forEach(function (p) {
+      var l = new THREE.PointLight(0xffe0b8, 22, 13, 1.8);
+      l.position.set(OX + p[0], 3.25, OZ + p[1]); ship.group.add(l);
+      sbox(0.9, 0.08, 0.3, GLOWA, OX + p[0], 3.5, OZ + p[1]);
+    });
+    /* bunks (west) */
+    BUNKS.forEach(function (b, idx) {
+      sbox(2.1, 0.18, 1.0, DARK, b.x, 0.55, b.z, 0, true);
+      sbox(2.0, 0.16, 0.9, smat([0x2a6e5e, 0x6e2a3a, 0x2a4a7e, 0x7e5e2a][idx], 0.9, 0), b.x, 0.72, b.z);
+      sbox(0.5, 0.14, 0.7, smat(0xd8d2c4, 0.95, 0), b.x - 0.7, 0.84, b.z);
+      sbox(2.1, 0.14, 1.0, DARK, b.x, 1.95, b.z);
+      sbox(0.1, 2.2, 0.1, HULL, b.x + 1.0, 1.1, b.z - 0.45);
+      sbox(0.1, 2.2, 0.1, HULL, b.x + 1.0, 1.1, b.z + 0.45);
+      sign("BUNK " + (idx + 1), "", 0.9, b.x + 0.4, 2.45, b.z, Math.PI / 2);
+    });
+    sign("SSV CLOCKWORK", "SHIFTWORK RECOVERY CO.", 4.6, OX - 8.3, 3.0, OZ + 4.6, Math.PI / 2);
+    /* nav console (centre-north) + hologram planet */
+    sbox(3.4, 1.05, 1.1, DARK, OX, 0.52, OZ - 4.4, 0, true);
+    var navScreen = sbox(3.0, 0.08, 0.85, GLOWT, OX, 1.1, OZ - 4.4);
+    navScreen.rotation.x = -0.35;
+    sbox(0.5, 0.5, 0.5, DARK, OX, 0.25, OZ - 2.9, 0, true);
+    ship.holo = new THREE.Mesh(new THREE.SphereGeometry(0.62, 28, 20),
+      new THREE.MeshStandardMaterial({ roughness: 0.5, transparent: true, opacity: 0.92,
+        emissive: 0xc98a4a, emissiveIntensity: 0.55 }));
+    ship.holo.position.set(OX, 1.75, OZ - 2.9); ship.group.add(ship.holo);
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.02, 8, 48), GLOWT);
+    ring.rotation.x = Math.PI / 2.4; ring.position.copy(ship.holo.position);
+    ship.group.add(ring); ship.blinkers.push({ obj: ring, spin: 0.7 });
+    sign("NAVIGATION", "PICK A DESTINATION", 2.6, OX, 2.9, OZ - 5.6, 0);
+    /* land lever (east of nav) */
+    sbox(0.7, 1.1, 0.7, DARK, OX + 3.1, 0.55, OZ - 4.4, 0, true);
+    ship.lever = new THREE.Group(); ship.lever.position.set(OX + 3.1, 1.1, OZ - 4.4);
+    var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.75, 8), HULL);
+    arm.position.y = 0.32; ship.lever.add(arm);
+    var knob = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10),
+      smat(0x330d06, 0.4, 0.2, 0xff5a3c, 1.4));
+    knob.position.y = 0.72; ship.lever.add(knob);
+    ship.lever.rotation.x = -0.55; ship.group.add(ship.lever);
+    sign("LAND", "PULL WHEN READY", 1.5, OX + 3.1, 2.2, OZ - 5.6, 0, "#2a0f08", "#ff8a5c");
+    /* cockpit seats */
+    [-1.6, 1.6].forEach(function (x) {
+      sbox(0.75, 0.16, 0.75, DARK, OX + x, 0.62, OZ - 5.2, 0, true);
+      sbox(0.75, 0.95, 0.16, DARK, OX + x, 1.15, OZ - 4.85);
+      sbox(0.16, 0.6, 0.16, HULL, OX + x, 0.3, OZ - 5.2);
+    });
+    /* east terminals: store / evidence / locker / trophy */
+    function terminal(z, main, sub, glow) {
+      sbox(0.8, 1.5, 1.7, DARK, OX + 7.8, 0.75, z, 0, true);
+      var scr = sbox(0.08, 0.95, 1.35, glow, OX + 7.36, 1.55, z);
+      scr.rotation.z = 0.18;
+      sign(main, sub, 1.9, OX + 8.3, 2.65, z, -Math.PI / 2);
+      ship.screens.push(scr);
+    }
+    terminal(OZ - 3.6, "COMPANY STORE", "GEAR · SUITS", GLOWA);
+    terminal(OZ - 0.9, "EVIDENCE BOARD", "SEALS · HAZARDS", GLOWT);
+    terminal(OZ + 1.8, "GEAR LOCKER", "LOADOUT", GLOWG);
+    /* trophy shelf (south-east) */
+    sbox(2.6, 0.1, 0.5, DARK, OX + 6.4, 1.5, OZ + 5.9, 0, true);
+    sbox(2.6, 0.1, 0.5, DARK, OX + 6.4, 2.15, OZ + 5.9);
+    [-0.8, 0, 0.8].forEach(function (dx, i) {
+      var stone = new THREE.Mesh(new THREE.OctahedronGeometry(0.21),
+        smat(0x1a2a1a, 0.3, 0.2, 0x2effa8, 0.9));
+      stone.position.set(OX + 6.4 + dx, 1.78, OZ + 5.9); ship.group.add(stone);
+      ship.blinkers.push({ obj: stone, spin: 0.9 + i * 0.3, bob: 0.05 });
+    });
+    sign("TROPHY SHELF", "SEALS · PRESTIGE", 2.2, OX + 6.4, 2.85, OZ + 6.05, Math.PI);
+    /* airlock (south centre) */
+    sbox(2.6, 3.0, 0.24, smat(0x4a5158, 0.4, 0.8), OX, 1.5, OZ + D / 2 - 0.28, 0, true);
+    sbox(0.12, 3.0, 0.3, TRIM, OX, 1.5, OZ + D / 2 - 0.3);
+    var wheel = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 8, 28), TRIM);
+    wheel.position.set(OX, 1.5, OZ + D / 2 - 0.55); ship.group.add(wheel);
+    sign("AIRLOCK", "LANDING PARTY ONLY", 2.6, OX, 3.25, OZ + D / 2 - 0.35, Math.PI, "#2a0f08", "#ff8a5c");
+    [-2.2, 2.2].forEach(function (x) {
+      var lamp = sbox(0.22, 0.22, 0.12, GLOWG.clone(), OX + x, 2.7, OZ + D / 2 - 0.3);
+      ship.blinkers.push({ obj: lamp, blink: 1.6 });
+    });
+    /* crates + barrels dressing (south-west) */
+    sbox(1, 1, 1, MAT.crate, OX - 7.2, 0.5, OZ + 5.2, 0.3, true);
+    sbox(0.8, 0.8, 0.8, MAT.crate, OX - 6.1, 0.4, OZ + 5.5, -0.2, true);
+    /* planet + stars outside the window */
+    ship.planet = new THREE.Mesh(new THREE.SphereGeometry(13, 40, 28),
+      new THREE.MeshStandardMaterial({ roughness: 0.85 }));
+    ship.planet.position.set(OX - 6, 7.5, OZ - 42); ship.group.add(ship.planet);
+    var atmo = new THREE.Mesh(new THREE.SphereGeometry(13.7, 40, 28),
+      new THREE.MeshBasicMaterial({ color: 0x6fc8e8, transparent: true, opacity: 0.1,
+        side: THREE.BackSide }));
+    atmo.position.copy(ship.planet.position); ship.group.add(atmo);
+    var starGeo = new THREE.BufferGeometry();
+    var pts = [];
+    for (var s = 0; s < 900; s++) {
+      var th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1), r = 70;
+      pts.push(OX + r * Math.sin(ph) * Math.cos(th), Math.abs(r * Math.cos(ph)) * 0.7 - 6,
+               OZ + r * Math.sin(ph) * Math.sin(th));
+    }
+    starGeo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    ship.stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+      color: 0xcfe4ff, size: 0.55, sizeAttenuation: true, fog: false }));
+    ship.group.add(ship.stars);
+    setPlanet(destId());
+    /* interactables */
+    ship.interact = [
+      { id: "nav", x: OX, z: OZ - 3.6, label: "E — NAVIGATION · PICK DESTINATION" },
+      { id: "land", x: OX + 3.1, z: OZ - 3.7, label: "E — PULL THE LAND LEVER" },
+      { id: "store", x: OX + 6.7, z: OZ - 3.6, label: "E — COMPANY STORE" },
+      { id: "evidence", x: OX + 6.7, z: OZ - 0.9, label: "E — EVIDENCE BOARD / HQ" },
+      { id: "locker", x: OX + 6.7, z: OZ + 1.8, label: "E — GEAR LOCKER / SUITS" },
+      { id: "trophy", x: OX + 6.4, z: OZ + 4.9, label: "E — TROPHY SHELF" },
+      { id: "airlock", x: OX, z: OZ + 5.2, label: "E — AIRLOCK · LAND" },
+      { id: "bunk", x: OX - 4.6, z: OZ + 0.6, label: "E — BUNKS · R READY UP" }
+    ];
+  }
+
+  /* ---------------- DOM: HUD, destination panel, landing fade ---------------- */
+  var hud, promptEl, destPanel, fadeEl, menuPanel;
+  safe(function () {
+    var style = document.createElement("style");
+    style.textContent =
+      "#ship-hud{position:fixed;inset:0;z-index:18;pointer-events:none;display:none;" +
+      "font-family:ui-monospace,Consolas,monospace;color:#e8f2f2}" +
+      "#ship-hud.show{display:block}" +
+      "#ship-top{position:absolute;top:14px;left:16px;background:rgba(6,14,18,.72);" +
+      "border:1px solid rgba(127,232,242,.4);padding:10px 14px;max-width:min(430px,86vw)}" +
+      "#ship-top .t{font-weight:900;letter-spacing:.18em;color:#7fe8f2;font-size:15px}" +
+      "#ship-top .s{font-size:12px;opacity:.9;margin-top:3px;line-height:1.55}" +
+      "#ship-crew{position:absolute;top:14px;right:16px;background:rgba(6,14,18,.72);" +
+      "border:1px solid rgba(255,181,46,.4);padding:10px 14px;font-size:12px;line-height:1.7;" +
+      "text-align:right;max-width:46vw}" +
+      "#ship-prompt{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);" +
+      "background:rgba(6,14,18,.8);border:1px solid rgba(46,255,168,.5);color:#c8ffe8;" +
+      "padding:9px 18px;font-size:14px;letter-spacing:.08em;display:none;white-space:nowrap}" +
+      "#ship-prompt.show{display:block}" +
+      "#ship-keys{position:absolute;left:16px;bottom:14px;font-size:11px;opacity:.75;line-height:1.6}" +
+      "#ship-fade{position:fixed;inset:0;z-index:45;background:#000;opacity:0;pointer-events:none;" +
+      "transition:opacity .5s;display:flex;align-items:center;justify-content:center;" +
+      "font-family:ui-monospace,Consolas,monospace;color:#7fe8f2;letter-spacing:.3em;font-size:15px;text-align:center}" +
+      ".ship-panel{position:fixed;inset:0;z-index:42;display:none;align-items:flex-start;justify-content:center;" +
+      "overflow-y:auto;background:radial-gradient(ellipse at center,rgba(4,10,14,.78),rgba(2,4,6,.94));" +
+      "font-family:ui-monospace,Consolas,monospace;color:#e8f2f2}" +
+      ".ship-panel.show{display:flex}" +
+      ".ship-panel .inner{max-width:980px;width:94%;margin:auto;padding:26px 10px 34px;text-align:center}" +
+      ".ship-panel h2{letter-spacing:.22em;color:#7fe8f2;margin:0 0 4px;font-size:30px}" +
+      ".ship-panel .sub{opacity:.8;font-size:13px;margin-bottom:18px;line-height:1.6}" +
+      ".dest-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}@media(max-width:760px){.dest-row{grid-template-columns:1fr}}" +
+      ".dest-card{text-align:left;padding:16px;background:#0d181e;border:1px solid #2a3f48;color:#e8f2f2;cursor:pointer;font:inherit}" +
+      ".dest-card:hover{border-color:#7fe8f2}.dest-card.on{border-color:#2effa8;box-shadow:0 0 0 1px #2effa8 inset}" +
+      ".dest-card .orb{width:74px;height:74px;border-radius:50%;margin:2px auto 12px;" +
+      "box-shadow:0 0 34px rgba(127,232,242,.35),inset -14px -10px 26px rgba(0,0,0,.65)}" +
+      ".dest-card .dn{font-weight:900;letter-spacing:.1em;text-align:center;font-size:16px}" +
+      ".dest-card .ds{font-size:11px;opacity:.7;text-align:center;letter-spacing:.14em;margin:3px 0 10px}" +
+      ".dest-card .dd{font-size:12.5px;line-height:1.55;opacity:.92}" +
+      ".dest-card .dm{font-size:12px;line-height:1.8;margin-top:10px;color:#ffd9a0}" +
+      ".dest-card .vote{font-size:12px;color:#7fe8f2;margin-top:8px;min-height:16px}" +
+      ".ship-btn{pointer-events:auto;background:#12303a;border:1px solid #7fe8f2;color:#e8fbfc;" +
+      "padding:12px 26px;font:inherit;font-weight:700;letter-spacing:.12em;cursor:pointer;margin:6px}" +
+      ".ship-btn:hover{background:#1a4654}.ship-btn.land{background:#3a1408;border-color:#ff8a5c;color:#ffe2d2}" +
+      ".ship-btn:disabled{opacity:.45;cursor:default}";
+    document.head.appendChild(style);
+    hud = document.createElement("div"); hud.id = "ship-hud";
+    hud.innerHTML = '<div id="ship-top"></div><div id="ship-crew"></div>' +
+      '<div id="ship-prompt"></div>' +
+      '<div id="ship-keys">WASD move · MOUSE look · E interact · R ready · L land<br>' +
+      'M destination · T chat · F torch blink · G wave · ESC ship menu</div>';
+    document.body.appendChild(hud);
+    promptEl = hud.querySelector("#ship-prompt");
+    fadeEl = document.createElement("div"); fadeEl.id = "ship-fade";
+    document.body.appendChild(fadeEl);
+    destPanel = document.createElement("div");
+    destPanel.className = "ship-panel"; destPanel.id = "ship-dest";
+    document.body.appendChild(destPanel);
+    menuPanel = document.createElement("div");
+    menuPanel.className = "ship-panel"; menuPanel.id = "ship-menu";
+    document.body.appendChild(menuPanel);
+  });
+
+  function crewList() {
+    if (!mpActive()) return [{ name: "You", ready: true, isLocal: true, vote: ship.vote }];
+    return connectedCrew().map(function (e) {
+      return { name: e.name, ready: e.isHost || e.ready, isLocal: e.isLocal,
+               isHost: e.isHost, vote: e.isLocal ? ship.vote : (ship.votes[e.id] || null) };
+    });
+  }
+  function allReady() {
+    return crewList().every(function (c) { return c.ready; });
+  }
+  function refreshShipHUD() {
+    if (!hud) return;
+    var d = DEST[destId()];
+    var day = hostDay();
+    hud.querySelector("#ship-top").innerHTML =
+      '<div class="t">SSV CLOCKWORK</div><div class="s">DESTINATION <b>' + esc(d.name) +
+      '</b> · DAY ' + day + (finalePending() ? ' · ⚠ FINALE: QUARRY' : '') +
+      (mpActive() ? '<br>ROOM <b>' + esc(mp.code || "------") + '</b> · ' +
+        (mpIsHost() ? "YOU HOST — PICK + LAND" : "HOST PICKS + LANDS") : '<br>SOLO SHIFT') +
+      '<br>Walk to the NAV console (M) · pull LAND (L) when ready</div>';
+    hud.querySelector("#ship-crew").innerHTML = crewList().map(function (c) {
+      return (c.isHost ? "★ " : "") + esc(c.name) + (c.isLocal ? " (you)" : "") +
+        (c.vote ? ' → ' + esc(DEST[c.vote] ? DEST[c.vote].name : c.vote) : "") +
+        ' · ' + (c.ready ? '<span style="color:#2effa8">READY</span>'
+                           : '<span style="color:#ffb52e">NOT READY</span>');
+    }).join("<br>");
+  }
+
+  /* ---------------- destination panel ---------------- */
+  function openDest() {
+    if (!ship.active) return;
+    ship.panel = "dest";
+    renderDest();
+    destPanel.classList.add("show");
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+  function closePanels(recapture) {
+    ship.panel = null;
+    destPanel.classList.remove("show");
+    menuPanel.classList.remove("show");
+    if (recapture && ship.active) captureMouse();
+  }
+  function renderDest() {
+    var sel = destId(), day = hostDay(), guest = mpIsGuest();
+    var html = '<div class="inner"><h2>NAVIGATION</h2><div class="sub">' +
+      (guest ? "The host picks the destination. Click a planet to vote — your pick shows on the crew board."
+             : "Pick where the Clockwork lands. The planet outside the window is your destination.") +
+      (finalePending() ? '<br>⚠ Finale pending: the last shift runs in <b>THE QUARRY</b> whatever is picked.' : '') +
+      '</div><div class="dest-row">';
+    Object.keys(DEST).forEach(function (id) {
+      var d = DEST[id];
+      var votes = crewList().filter(function (c) { return c.vote === id; })
+                            .map(function (c) { return esc(c.name); }).join(", ");
+      html += '<button type="button" class="dest-card' + (sel === id ? " on" : "") +
+        '" data-dest="' + id + '"><div class="orb" style="background:' + d.css + '"></div>' +
+        '<div class="dn">' + esc(d.name) + (sel === id ? " ✓" : "") + '</div>' +
+        '<div class="ds">' + esc(d.sub) + '</div><div class="dd">' + esc(d.desc) + '</div>' +
+        '<div class="dm">HAZARD CLASS ' + d.hazard + ' · PAYOUT ' + d.payout +
+        ' · QUOTA ' + d.quota + '<br>FORECAST DAY ' + day + ': ' + esc(forecast(id, day)) +
+        (id === "quarry" ? '<br>SEAL STONES ' + (save.seals || []).filter(Boolean).length + ' / 3' : '') +
+        (save.ended && id !== "quarry" ? '<br>◆ PRESTIGE CONTRACT AVAILABLE' : '') +
+        '</div><div class="vote">' + (votes ? "CREW VOTE: " + votes : "") + '</div></button>';
+    });
+    html += '</div><div style="margin-top:20px">' +
+      '<button type="button" class="ship-btn" id="ship-dest-close">BACK TO SHIP</button>' +
+      (guest ? '' : '<button type="button" class="ship-btn land" id="ship-dest-land">▼ LAND ON ' +
+        esc(DEST[sel].name) + '</button>') + '</div></div>';
+    destPanel.innerHTML = html;
+    destPanel.querySelectorAll("[data-dest]").forEach(function (btn) {
+      btn.addEventListener("click", function () { pickDest(btn.getAttribute("data-dest")); });
+    });
+    $("ship-dest-close").addEventListener("click", function () { closePanels(true); });
+    var lb = $("ship-dest-land");
+    if (lb) lb.addEventListener("click", function () { closePanels(false); tryLand(); });
+  }
+  function pickDest(id) {
+    if (!DEST[id]) return;
+    ship.vote = id;
+    ensureAudio(); sfx("click");
+    if (mpIsGuest()) {
+      toast("VOTE CAST: " + DEST[id].name + " — HOST DECIDES", 2600);
+      sendShipState(true);
+    } else {
+      save.map = id; persistSave();
+      setPlanet(id);
+      if (mpIsHost()) mpBroadcast({ t: "crew", crew: crewSummary() });
+      toast("DESTINATION SET: " + DEST[id].name, 2600);
+    }
+    refreshShipHUD();
+    if (ship.panel === "dest") renderDest();
+  }
+
+  /* ---------------- ship menu panel ---------------- */
+  function openMenu() {
+    if (!ship.active) return;
+    ship.panel = "menu";
+    var guest = mpIsGuest();
+    menuPanel.innerHTML = '<div class="inner"><h2>SSV CLOCKWORK</h2><div class="sub">' +
+      'Day ' + hostDay() + ' · destination <b>' + esc(DEST[destId()].name) + '</b>' +
+      (mpActive() ? ' · room <b>' + esc(mp.code || "------") + '</b>' : ' · solo') +
+      '<br>' + crewList().map(function (c) {
+        return esc(c.name) + (c.ready ? " ✓" : " …"); }).join(" · ") + '</div>' +
+      '<button type="button" class="ship-btn" id="sm-resume">BACK TO SHIP</button>' +
+      '<button type="button" class="ship-btn" id="sm-dest">DESTINATION (M)</button>' +
+      '<button type="button" class="ship-btn" id="sm-hq">HQ TERMINAL / STORE</button>' +
+      (mpActive() ? '<button type="button" class="ship-btn" id="sm-lobby">CREW / ROOM</button>' : '') +
+      '<button type="button" class="ship-btn" id="sm-ready">' +
+        (mpActive() && !mpIsHost() ? "TOGGLE READY (R)" : "READY ✓") + '</button>' +
+      (guest ? '' : '<button type="button" class="ship-btn land" id="sm-land">▼ LAND (L)</button>') +
+      '<br><button type="button" class="ship-btn" id="sm-leave">' +
+        (mpActive() ? "LEAVE ROOM" : "BACK TO TITLE") + '</button></div>';
+    menuPanel.classList.add("show");
+    if (document.pointerLockElement) document.exitPointerLock();
+    $("sm-resume").addEventListener("click", function () { closePanels(true); });
+    $("sm-dest").addEventListener("click", function () {
+      menuPanel.classList.remove("show"); openDest(); });
+    $("sm-hq").addEventListener("click", function () { exitShipTo(function () { showHQ(); }); });
+    var lob = $("sm-lobby");
+    if (lob) lob.addEventListener("click", function () {
+      exitShipTo(function () { baseEnterLobby(); }); });
+    $("sm-ready").addEventListener("click", function () { toggleReady(); openMenu(); });
+    var land = $("sm-land");
+    if (land) land.addEventListener("click", function () { closePanels(false); tryLand(); });
+    $("sm-leave").addEventListener("click", function () {
+      closePanels(false);
+      if (mpActive()) { ship.active = false; ship.group.visible = false;
+        hud.classList.remove("show"); leaveRoom(false); }
+      else exitShipTo(function () { showStartScreen(); });
+    });
+  }
+  function toggleReady() {
+    if (!mpActive() || mpIsHost()) { toast("READY ✓ — PULL THE LAND LEVER (L)", 2200); return; }
+    mp.localEntry.ready = !mp.localEntry.ready;
+    sfx("click");
+    mpSendToHost({ t: "ready", ready: mp.localEntry.ready });
+    sendShipState(true);
+    refreshShipHUD();
+  }
+
+  /* ---------------- enter / exit ---------------- */
+  function captureMouse() {
+    if (isTouch) { lookMode = "touch"; return; }
+    if (lockBlocked) { lookMode = "drag"; return; }
+    if (document.pointerLockElement === canvas) { lookMode = "lock"; return; }
+    requestLock(false);
+    /* core pointerlockchange ignores gameState "ship"; our own
+       listener below just flips lookMode. If lock is policy-blocked,
+       core startDragPlay would beginPlay — guard: it only fires on
+       classified failure; intercept by pre-setting drag fallback. */
+  }
+  function enterShip(opts) {
+    opts = opts || {};
+    safe(function () {
+      if (ship.active && gameState === "ship" && !opts.keepPos) { refreshShipHUD(); return; }
+      if (window.__dsEnsureGFX) window.__dsEnsureGFX();
+      buildShip();
+      ship.active = true; ship.landing = 0; ship.landArm = 0; ship.panel = null;
+      gameState = "ship";
+      localPaused = false;
+      hideOverlays();
+      destPanel.classList.remove("show"); menuPanel.classList.remove("show");
+      document.body.classList.remove("playing");
+      ship.group.visible = true;
+      hud.classList.add("show");
+      if (scene.fog && ship.fogWas === null) ship.fogWas = scene.fog.density;
+      if (scene.fog) scene.fog.density = 0.004;
+      if (ship.bgWas === null && scene.background) ship.bgWas = scene.background.getHex();
+      if (scene.background) scene.background.setHex(0x02040a);
+      setPlanet(destId());
+      var idx = mpActive() ? Math.max(0, connectedCrew().indexOf(mp.localEntry)) : 0;
+      if (!opts.keepPos) {
+        var bp = bunkPos(idx);
+        player.pos.set(bp.x, 0, bp.z);
+        player.yaw = -Math.PI / 2; player.pitch = 0;   // face into the cabin
+        ship.velY = 0; ship.grounded = true;
+      }
+      player.eyeH = 1.62;
+      if (mpActive()) mp.crew.forEach(function (e) { ensureCrewModel(e); });
+      refreshShipHUD();
+      updateMusicState(true);
+      ensureAudio();
+      if (!opts.noCapture) captureMouse();
+      if (!opts.quiet) toast("SSV CLOCKWORK — PICK A DESTINATION AT NAV (M), LAND WITH L", 4200);
+      sendShipState(true);
+    });
+  }
+  function exitShipVisual() {
+    ship.active = false;
+    if (ship.group) ship.group.visible = false;
+    if (hud) hud.classList.remove("show");
+    closePanels(false);
+    if (scene.fog && ship.fogWas !== null) scene.fog.density = ship.fogWas;
+    if (scene.background && ship.bgWas !== null) scene.background.setHex(ship.bgWas);
+    mp.crew.forEach(function (e) {
+      if (e.model) e.model.group.visible = false;
+    });
+  }
+  function exitShipTo(fn) {
+    exitShipVisual();
+    if (document.pointerLockElement) document.exitPointerLock();
+    fn();
+  }
+
+  /* ---------------- movement + tick ---------------- */
+  function shipCollides(x, z) {
+    var r = 0.36;
+    for (var i = 0; i < ship.colliders.length; i++) {
+      var b = ship.colliders[i];
+      if (x > b.minX - r && x < b.maxX + r && z > b.minZ - r && z < b.maxZ + r) return true;
+    }
+    return x < OX - 8.1 || x > OX + 8.1 || z < OZ - 5.9 || z > OZ + 5.9;
+  }
+  var lastTick = performance.now();
+  function shipTick() {
+    var now = performance.now();
+    var dt = Math.min(0.1, (now - lastTick) / 1000); lastTick = now;
+    if (!ship.active || gameState !== "ship") return;
+    safe(function () {
+      var inputOff = !!ship.panel || mp.chatOpen;
+      var fwd = inputOff ? 0 : (keys["KeyW"] || keys["ArrowUp"] ? 1 : 0) - (keys["KeyS"] ? 1 : 0) - joy.y;
+      var side = inputOff ? 0 : (keys["KeyD"] ? 1 : 0) - (keys["KeyA"] ? 1 : 0) + joy.x;
+      var len = Math.hypot(fwd, side);
+      if (len > 1) { fwd /= len; side /= len; len = 1; }
+      var sprint = keys["ShiftLeft"] || keys["ShiftRight"];
+      var crouch = keys["KeyC"] || keys["ControlLeft"];
+      var speed = crouch ? 2.1 : sprint ? 6.4 : 4.4;
+      var sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
+      var dx = (-sin * fwd + cos * side) * speed * dt;
+      var dz = (-cos * fwd - sin * side) * speed * dt;
+      if (!shipCollides(player.pos.x + dx, player.pos.z)) player.pos.x += dx;
+      if (!shipCollides(player.pos.x, player.pos.z + dz)) player.pos.z += dz;
+      if (keys["Space"] && ship.grounded && !inputOff) { ship.velY = 4.2; ship.grounded = false; }
+      if (!ship.grounded) {
+        ship.velY -= 12.5 * dt; player.pos.y += ship.velY * dt;
+        if (player.pos.y <= 0) { player.pos.y = 0; ship.velY = 0; ship.grounded = true; }
+      }
+      var moving = len > 0.05;
+      if (moving && ship.grounded && !reduceMotion) ship.bob += dt * (sprint ? 11 : 8.5);
+      var bobY = moving && !reduceMotion ? Math.sin(ship.bob * 2) * 0.035 : 0;
+      var targetEye = crouch ? 1.05 : 1.62;
+      player.eyeH += (targetEye - player.eyeH) * Math.min(1, dt * 12);
+      var shakeAmp = ship.landing > 0 && !reduceMotion ? 0.05 : 0;
+      camera.position.set(player.pos.x, player.pos.y + player.eyeH + bobY, player.pos.z);
+      camera.rotation.order = "YXZ";
+      camera.rotation.y = player.yaw + (shakeAmp ? (Math.random() - 0.5) * shakeAmp : 0);
+      camera.rotation.x = player.pitch + (shakeAmp ? (Math.random() - 0.5) * shakeAmp : 0);
+      camera.rotation.z = shakeAmp ? (Math.random() - 0.5) * shakeAmp : 0;
+      var fov = (typeof settings !== "undefined" && settings) ? settings.fov : 74;
+      if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+      gloveGroup.visible = true;
+      /* ambient animation */
+      if (ship.planet) ship.planet.rotation.y += dt * 0.008;
+      if (ship.holo) { ship.holo.rotation.y += dt * 0.6;
+        ship.holo.position.y = 1.75 + Math.sin(now * 0.0016) * 0.06; }
+      ship.blinkers.forEach(function (b) {
+        if (b.spin) b.obj.rotation.y += dt * b.spin;
+        if (b.bob) b.obj.position.y += Math.sin(now * 0.002 + b.spin * 7) * 0.0006;
+        if (b.blink && b.obj.material.emissiveIntensity !== undefined)
+          b.obj.material.emissiveIntensity = flashReduceOn ? 1.2 :
+            (Math.sin(now * 0.001 * b.blink * 3) > 0 ? 1.8 : 0.25);
+      });
+      if (ship.lever) ship.lever.rotation.x +=
+        ((ship.landing > 0 ? 0.55 : -0.55) - ship.lever.rotation.x) * Math.min(1, dt * 6);
+      /* prompt: nearest interactable in front */
+      var best = null, bestD = 2.6;
+      ship.interact.forEach(function (it) {
+        var d = Math.hypot(it.x - player.pos.x, it.z - player.pos.z);
+        if (d < bestD) { bestD = d; best = it; }
+      });
+      ship.prompt = ship.panel ? null : best;
+      if (ship.prompt) { promptEl.textContent = ship.prompt.label; promptEl.classList.add("show"); }
+      else promptEl.classList.remove("show");
+      /* crew models aboard */
+      if (mpActive()) {
+        mp.crew.forEach(function (e) {
+          if (e.isLocal || !e.model) return;
+          e.model.group.visible = !e.disconnectedAt;
+          var k = Math.min(1, dt * 10);
+          e.model.group.position.x += (e.pos.x - e.model.group.position.x) * k;
+          e.model.group.position.z += (e.pos.z - e.model.group.position.z) * k;
+          e.model.group.position.y = 0;
+          e.model.group.rotation.y = angleLerp(e.model.group.rotation.y, e.yaw + Math.PI, k);
+          if (e.shipEmote && now - e.shipEmote < 1400 && e.model.armR)
+            e.model.armR.rotation.x = -2.4 + Math.sin(now * 0.02) * 0.5;
+        });
+      }
+      if (now - ship.lastSync > 110) { ship.lastSync = now; sendShipState(false); refreshShipHUD(); }
+    });
+  }
+  setInterval(shipTick, 16);
+
+  /* ---------------- input ---------------- */
+  document.addEventListener("mousemove", function (e) {
+    if (!ship.active || gameState !== "ship" || ship.panel || mp.chatOpen) return;
+    var k = 0.0021 * ((typeof settings !== "undefined" && settings) ? settings.sens : 1);
+    if (document.pointerLockElement === canvas) {
+      player.yaw -= e.movementX * k;
+      player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch - e.movementY * k));
+    } else if (shipDrag.active) {
+      player.yaw -= (e.clientX - shipDrag.x) * k * 1.15;
+      player.pitch = Math.max(-1.45, Math.min(1.45,
+        player.pitch - (e.clientY - shipDrag.y) * k * 1.15));
+      shipDrag.x = e.clientX; shipDrag.y = e.clientY;
+    }
+  });
+  var shipDrag = { active: false, x: 0, y: 0 };
+  canvas.addEventListener("mousedown", function (e) {
+    if (ship.active && gameState === "ship" && !ship.panel &&
+        document.pointerLockElement !== canvas && (e.button === 0 || e.button === 2)) {
+      shipDrag.active = true; shipDrag.x = e.clientX; shipDrag.y = e.clientY;
+      lookMode = "drag";
+    }
+  });
+  window.addEventListener("mouseup", function () { shipDrag.active = false; });
+  document.addEventListener("pointerlockchange", function () {
+    if (!ship.active || gameState !== "ship") return;
+    if (document.pointerLockElement === canvas) { lookMode = "lock"; hideLockPrompt(); }
+    else if (!ship.panel && ship.landing <= 0) openMenu();
+  });
+  window.addEventListener("keydown", function (e) {
+    if (!ship.active || gameState !== "ship") return;
+    var tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (e.code === "KeyT" && mpActive() && !ship.panel) { e.preventDefault(); openChat(); return; }
+    if (ship.panel) {
+      if (e.code === "Escape" || e.code === "KeyM") closePanels(true);
+      return;
+    }
+    if (e.code === "KeyE" && ship.prompt) interactShip(ship.prompt.id);
+    else if (e.code === "KeyM") openDest();
+    else if (e.code === "KeyR") toggleReady();
+    else if (e.code === "KeyL") tryLand();
+    else if (e.code === "KeyF") emote("torch");
+    else if (e.code === "KeyG") emote("wave");
+    else if (e.code === "KeyP") openMenu();
+  });
+  function emote(kind) {
+    ship.emote = performance.now(); ship.emoteKind = kind;
+    if (kind === "torch") { setFlashlight(!flashOn); sfx("click"); }
+    else toast("👋", 900);
+    sendShipState(true);
+  }
+  function interactShip(id) {
+    ensureAudio(); sfx("click");
+    if (id === "nav") openDest();
+    else if (id === "land" || id === "airlock") tryLand();
+    else if (id === "store" || id === "evidence" || id === "locker")
+      exitShipTo(function () { showHQ(); });
+    else if (id === "trophy") {
+      var seals = (save.seals || []).filter(Boolean).length;
+      toast("TROPHY SHELF — SEALS " + seals + "/3 · NOTES " +
+        ((save.notes || []).length + (save.stationNotes || []).length +
+         (save.derelictNotes || []).length) + " · " +
+        (save.ended ? "CASE CLOSED ◆" : "THE HEART STILL BEATS"), 3800);
+    } else if (id === "bunk") toggleReady();
+  }
+
+  /* ---------------- landing ---------------- */
+  function tryLand() {
+    if (!ship.active || ship.landing > 0) return;
+    if (mpIsGuest()) { toast("ONLY THE HOST PULLS THE LAND LEVER — READY UP WITH R", 3200); return; }
+    if (mpActive() && !allReady() && performance.now() - ship.landArm > 4000) {
+      ship.landArm = performance.now();
+      sfx("alarm");
+      toast("⚠ NOT EVERYONE IS READY — PRESS L AGAIN TO LAND ANYWAY", 4000);
+      return;
+    }
+    landNow();
+  }
+  function landNow() {
+    ship.landing = 1;
+    ensureAudio(); sfx("alarm");
+    var d = DEST[destId()];
+    fadeEl.textContent = "▼ LANDING — " + d.name + " ▼";
+    fadeEl.style.opacity = "0";
+    setTimeout(function () { fadeEl.style.opacity = "1"; }, 650);
+    if (mpIsHost()) mpBroadcast({ t: "shipLand", map: destId() });
+    setTimeout(function () {
+      safe(function () {
+        exitShipVisual();
+        fadeEl.style.opacity = "0";
+        if (mpActive()) {
+          hostStartShift();
+          if (gameState !== "playing") {
+            if (document.pointerLockElement === canvas) beginPlay("lock");
+            else beginPlay(lookMode === "pad" ? "pad" : "drag");
+          }
+        } else {
+          resetGame();
+          if (isTouch) beginPlay("touch");
+          else if (document.pointerLockElement === canvas) beginPlay("lock");
+          else if (lookMode === "drag") beginPlay("drag");
+          else requestLock(false);
+        }
+      });
+    }, 1500);
+  }
+  function guestLanding(map) {
+    if (!ship.active) return;
+    ship.landing = 1;
+    if (DEST[map]) { mp.hostMap = map; setPlanet(map); }
+    fadeEl.textContent = "▼ LANDING — " + DEST[destId()].name + " ▼";
+    fadeEl.style.opacity = "0";
+    setTimeout(function () { fadeEl.style.opacity = "1"; }, 650);
+    sfx("alarm");
+  }
+
+  /* ---------------- ship presence sync (additive) ---------------- */
+  function sendShipState(force) {
+    if (!mpActive() || !ship.active) return;
+    var payload = { x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2),
+      yaw: +player.yaw.toFixed(2), vote: ship.vote,
+      emote: performance.now() - ship.emote < 1400 ? ship.emoteKind : "" };
+    if (mpIsGuest()) mpSendToHost(Object.assign({ t: "ship" }, payload));
+    else if (mpIsHost()) {
+      mpBroadcast({ t: "shipCrew", map: destId(), host: payload,
+        crew: connectedCrew().map(function (e) {
+          return { id: e.id, x: +e.pos.x.toFixed(2), z: +e.pos.z.toFixed(2),
+                   yaw: +e.yaw.toFixed(2), vote: e.isLocal ? ship.vote : (ship.votes[e.id] || null),
+                   ready: e.isHost || e.ready,
+                   emote: e.shipEmote && performance.now() - e.shipEmote < 1400 ? "wave" : "" };
+        }) });
+    }
+  }
+  var baseHostMsg = hostHandleGuestMessage;
+  hostHandleGuestMessage = function (entry, msg) {
+    if (msg && msg.t === "ship") {
+      entry.lastHeard = performance.now();
+      var x = Number(msg.x), z = Number(msg.z);
+      if (isFinite(x) && isFinite(z) &&
+          Math.abs(x - OX) < 12 && Math.abs(z - OZ) < 10) {
+        entry.pos.set(x, 0, z); entry.yaw = Number(msg.yaw) || 0;
+      }
+      if (DEST[msg.vote]) ship.votes[entry.id] = msg.vote;
+      if (msg.emote) entry.shipEmote = performance.now();
+      if (ship.active) { refreshShipHUD(); if (ship.panel === "dest") renderDest(); }
+      return;
+    }
+    baseHostMsg(entry, msg);
+  };
+  var baseGuestMsg = guestHandleMessage;
+  guestHandleMessage = function (msg) {
+    if (msg && msg.t === "shipCrew") {
+      mp.lastHeardFromHost = performance.now();
+      if (DEST[msg.map] && msg.map !== mp.hostMap) {
+        mp.hostMap = msg.map; setPlanet(msg.map);
+        if (ship.active) toast("DESTINATION: " + DEST[msg.map].name, 2400);
+      }
+      (msg.crew || []).forEach(function (rec) {
+        var e = crewEntryById(rec.id);
+        if (!e) return;
+        if (!e.isLocal) { e.pos.set(rec.x, 0, rec.z); e.yaw = rec.yaw || 0; }
+        if (DEST[rec.vote]) ship.votes[rec.id] = rec.vote;
+        if (rec.emote) e.shipEmote = performance.now();
+      });
+      if (ship.active) { refreshShipHUD(); if (ship.panel === "dest") renderDest(); }
+      return;
+    }
+    if (msg && msg.t === "shipLand") { guestLanding(msg.map); return; }
+    baseGuestMsg(msg);
+  };
+  /* guest drop-in: if we were aboard + locked/dragging, skip the
+     click-to-clock-in overlay — the landing already happened */
+  var baseGuestStart = guestApplyStart;
+  guestApplyStart = function (start, rejoined) {
+    var wasShip = ship.active;
+    baseGuestStart(start, rejoined);
+    if (wasShip) safe(function () {
+      exitShipVisual();
+      fadeEl.style.opacity = "0";
+      hideOverlays();
+      if (isTouch) beginPlay("touch");
+      else if (document.pointerLockElement === canvas) beginPlay("lock");
+      else beginPlay("drag");   // landing already happened; never strand in drop-in
+    });
+  };
+
+  /* ---------------- flow wraps ---------------- */
+  var baseEnterLobby = enterLobby;
+  enterLobby = function () {
+    baseEnterLobby();                 // state/heartbeat/render as before
+    if (mp.state !== "shift") enterShip({ quiet: true });
+  };
+  var baseShowLobby = showLobby;
+  showLobby = function () {
+    baseShowLobby();                  // ended->lobby reset + broadcast
+    if (mpActive() && mp.state !== "shift") enterShip({ quiet: true });
+  };
+  /* start screen: board the ship (solo). HQ menu stays as fast path. */
+  safe(function () {
+    var play = $("play-btn");
+    if (play) {
+      play.innerHTML = "▶&nbsp; BOARD THE SHIP (SOLO)";
+      var clone = play.cloneNode(true);
+      play.parentNode.replaceChild(clone, play);
+      clone.addEventListener("click", function () {
+        ensureAudio(); sfx("click"); enterShip({});
+      });
+      var hqBtn = document.createElement("button");
+      hqBtn.className = "ghost-btn show"; hqBtn.type = "button";
+      hqBtn.textContent = "HQ MENU (FAST PATH)";
+      hqBtn.addEventListener("click", function () {
+        ensureAudio(); sfx("click"); showHQ(); });
+      clone.parentNode.insertBefore(hqBtn, clone.nextSibling);
+    }
+    /* BOARD SHIP buttons in HQ + lobby (fast path back aboard) */
+    function boardBtn(anchorId) {
+      var anchor = $(anchorId);
+      if (!anchor || !anchor.parentNode) return;
+      var b = document.createElement("button");
+      b.className = "ghost-btn show"; b.type = "button";
+      b.textContent = "🚀 BOARD THE SHIP";
+      b.addEventListener("click", function () {
+        ensureAudio(); sfx("click"); enterShip({}); });
+      anchor.parentNode.insertBefore(b, anchor.nextSibling);
+    }
+    boardBtn("hq-drag-btn");
+    boardBtn("lobby-drag-btn");
+    /* results buttons return to the ship (rewire: core handlers go
+       to HQ/lobby menus; MP showLobby already boards via wrap) */
+    ["restart-btn", "restart-btn-fail"].forEach(function (id) {
+      var b = $(id);
+      if (!b) return;
+      var c = b.cloneNode(true);
+      c.textContent = "🚀 RETURN TO SHIP";
+      b.parentNode.replaceChild(c, b);
+      c.addEventListener("click", function () {
+        ensureAudio(); sfx("click");
+        if (mpActive()) showLobby(); else enterShip({});
+      });
+    });
+    var abandon = $("abandon-btn");
+    if (abandon) {
+      var ac = abandon.cloneNode(true);
+      abandon.parentNode.replaceChild(ac, abandon);
+      ac.addEventListener("click", function () {
+        ensureAudio(); sfx("click");
+        if (mpActive()) { leaveRoom(true); return; }
+        resetGame(); enterShip({});
+      });
+    }
+    var v = $("version-tag");
+    if (v) v.textContent = VERSION;
+  });
+  window.DeadShiftW7 = { version: VERSION, enterShip: enterShip,
+    pickDest: pickDest, tryLand: tryLand, destId: destId,
+    _test: { ship: ship, DEST: DEST, forecast: forecast, bunkPos: bunkPos,
+             shipCollides: shipCollides, allReady: allReady } };
+  return window.DeadShiftW7;
+})();
 
 /* Start the render loop after DOMContentLoaded: the first frame pays
    shader compilation for the whole scene, and on software WebGL that
