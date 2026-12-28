@@ -711,7 +711,7 @@
       Loot does <b>not</b> glow — if your beam is not on it, you will walk past it. Batteries are blue when lit. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
-    <div class="version-tag" id="version-tag">WAVE 8 · BUILD 1.8.1 · PROTOCOL 3</div>
+    <div class="version-tag" id="version-tag">WAVE 8 · BUILD 1.8.2 · PROTOCOL 3</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -1340,8 +1340,8 @@ var MAT = {
   mineralCore: new THREE.MeshStandardMaterial({
     color: 0x9fd8cc, emissive: 0x9ffce9, emissiveIntensity: 0.06, roughness: 0.1, flatShading: true
   }),
-  bulb: new THREE.MeshStandardMaterial({ color: 0xffe2ae, emissive: 0xffb52e, emissiveIntensity: 1.15 }),
-  padGlow: new THREE.MeshStandardMaterial({ color: 0x2effa8, emissive: 0x12d97e, emissiveIntensity: 1.35 }),
+  bulb: new THREE.MeshStandardMaterial({ color: 0xffe2ae, emissive: 0xffb52e, emissiveIntensity: 0.45 }),
+  padGlow: new THREE.MeshStandardMaterial({ color: 0x2effa8, emissive: 0x12d97e, emissiveIntensity: 0.65 }),
   puddle: new THREE.MeshStandardMaterial({ color: 0x14202a, roughness: 0.08, metalness: 0.85 })
 };
 
@@ -1447,7 +1447,7 @@ var settings = {
   atmosphere: "low",   // Wave 6 dust: off | low | high (Low default; playtest: too much)
   mouseSmooth: false,  // Wave 6 optional look smoothing (raw is default)
   audioPreset: "headphones", // Wave 6: headphones | laptop
-  brightness: 1.0, // Wave 8.1 Dark Shift: 1.0 = intended-dark default; slider is accessibility escape
+  brightness: 1.0, // Wave 8.2 Pitch: 1.0 = pitch-black default; slider is accessibility escape
   seenTips: []     // onboarding tips shown (NOT field notes; those live in save.notes)
 };
 function loadSettings() {
@@ -1857,9 +1857,9 @@ ceiling.rotation.x = Math.PI / 2; ceiling.position.y = WALL_H; scene.add(ceiling
 })();
 
 /* ---------------- Lighting ---------------- */
-var hemiLight = new THREE.HemisphereLight(0x4a4238, 0x14100c, 0.045);
+var hemiLight = new THREE.HemisphereLight(0x4a4238, 0x14100c, 0.012);
 scene.add(hemiLight);
-var ambientLight = new THREE.AmbientLight(0x2e2a24, 0.03);
+var ambientLight = new THREE.AmbientLight(0x2e2a24, 0.008);
 scene.add(ambientLight);
 var alarmLights = [];   // real point lights, retinted red in overtime
 
@@ -1876,13 +1876,13 @@ function hangingLight(c, r, opts) {
   var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), MAT.bulb);
   bulb.position.y = WALL_H - 1.05; g.add(bulb);
   var glow = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: glowTex, color: 0xffc26b, transparent: true, opacity: 0.16,
+    map: glowTex, color: 0xffc26b, transparent: true, opacity: 0.05,
     depthWrite: false, blending: THREE.AdditiveBlending
   }));
-  glow.scale.set(1.0, 1.0, 1); glow.position.y = WALL_H - 1.05; g.add(glow);
+  glow.scale.set(0.65, 0.65, 1); glow.position.y = WALL_H - 1.05; g.add(glow);
   var light = null;
   if (opts.real) {
-    light = new THREE.PointLight(opts.color || 0xffb765, (opts.intensity || 26) * ((opts.intensity || 26) >= 28 ? 0.62 : 0.42), opts.distance || 9.5, 1.9);
+    light = new THREE.PointLight(opts.color || 0xffb765, (opts.intensity || 26) * ((opts.intensity || 26) >= 28 ? 0.30 : 0.16), opts.distance || ((opts.intensity || 26) >= 28 ? 7 : 6.5), 2.0);
     light.position.y = WALL_H - 1.15; g.add(light);
     alarmLights.push({ light: light, color: light.color.getHex(), intensity: light.intensity });
   }
@@ -2173,7 +2173,7 @@ var genLightMat;
   for (var i = 0; i < 5; i++) box(0.1, 0.8, 0.06, MAT.ironDark, x - 0.9 + i * 0.45, 0.68, z - 0.67, 0, false);
   var pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 2.4, 12), MAT.rust);
   pipe.position.set(x + 1.05, 2.6, z); pipe.castShadow = true; scene.add(pipe);
-  genLightMat = new THREE.MeshStandardMaterial({ color: 0xff5a3c, emissive: 0xff3c1e, emissiveIntensity: 1.2 });
+  genLightMat = new THREE.MeshStandardMaterial({ color: 0xff5a3c, emissive: 0xff3c1e, emissiveIntensity: 0.55 });
   var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), genLightMat);
   lamp.position.set(x - 1.05, 1.62, z - 0.4); scene.add(lamp);
 
@@ -2259,7 +2259,7 @@ var switchLever = null, switchLampMat = null;
   knob.position.y = 0.5; switchLever.add(knob);
   switchLever.rotation.x = -0.75;   // OFF: leaning toward the player
   scene.add(switchLever);
-  switchLampMat = new THREE.MeshStandardMaterial({ color: 0xff5a3c, emissive: 0xff3c1e, emissiveIntensity: 1.1 });
+  switchLampMat = new THREE.MeshStandardMaterial({ color: 0xff5a3c, emissive: 0xff3c1e, emissiveIntensity: 0.5 });
   var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), switchLampMat);
   lamp.position.set(sx - 0.26, 1.14, sz - 0.08); scene.add(lamp);
   var lampGlow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -2325,7 +2325,7 @@ var shortcutLever = null, shortcutLampMat = null;
   knob.position.y = 0.5; shortcutLever.add(knob);
   shortcutLever.rotation.x = -0.75;
   scene.add(shortcutLever);
-  shortcutLampMat = new THREE.MeshStandardMaterial({ color: 0xff5a3c, emissive: 0xff3c1e, emissiveIntensity: 1.1 });
+  shortcutLampMat = new THREE.MeshStandardMaterial({ color: 0xff5a3c, emissive: 0xff3c1e, emissiveIntensity: 0.5 });
   var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), shortcutLampMat);
   lamp.position.set(lx - 0.25, 1.1, lz); scene.add(lamp);
   var glow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -2364,7 +2364,7 @@ function buildSteamVent(c, r, dx, dz, phaseOffset) {
   elbow.rotation.z = Math.PI / 2.4; elbow.position.set(0.5, 0.35, -0.35); g.add(elbow);
   var wheel = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.035, 8, 18), MAT.barrelRed);
   wheel.position.set(0.95, 1.35, -0.38); wheel.rotation.x = 0.5; g.add(wheel);
-  var lampMat = new THREE.MeshStandardMaterial({ color: 0x2effa8, emissive: 0x12d97e, emissiveIntensity: 1.6 });
+  var lampMat = new THREE.MeshStandardMaterial({ color: 0x2effa8, emissive: 0x12d97e, emissiveIntensity: 0.65 });
   var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), lampMat);
   lamp.position.set(0.95, 1.95, -0.6); g.add(lamp);
   var lampGlow = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -2469,7 +2469,7 @@ var padBeamMat = null, padLightRef = null;
   var ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.05, 10, 48), MAT.padGlow);
   ring.rotation.x = Math.PI / 2; ring.position.set(PAD.x, 0.21, PAD.z); scene.add(ring);
   var disc = new THREE.Mesh(new THREE.CircleGeometry(1.5, 40),
-    new THREE.MeshStandardMaterial({ color: 0x0d2b1e, emissive: 0x0a5c3a, emissiveIntensity: 0.7, roughness: 0.6 }));
+    new THREE.MeshStandardMaterial({ color: 0x0d2b1e, emissive: 0x0a5c3a, emissiveIntensity: 0.3, roughness: 0.6 }));
   disc.rotation.x = -Math.PI / 2; disc.position.set(PAD.x, 0.195, PAD.z); scene.add(disc);
   // corner posts with green lamps
   [[-2.05, -2.05], [2.05, -2.05], [-2.05, 2.05], [2.05, 2.05]].forEach(function (p) {
@@ -2477,17 +2477,17 @@ var padBeamMat = null, padLightRef = null;
     var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), MAT.padGlow);
     lamp.position.set(PAD.x + p[0], 1.58, PAD.z + p[1]); scene.add(lamp);
     var glow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: glowTex, color: 0x2effa8, transparent: true, opacity: 0.6,
+      map: glowTex, color: 0x2effa8, transparent: true, opacity: 0.25,
       depthWrite: false, blending: THREE.AdditiveBlending
     }));
-    glow.scale.set(0.9, 0.9, 1); glow.position.copy(lamp.position); scene.add(glow);
+    glow.scale.set(0.6, 0.6, 1); glow.position.copy(lamp.position); scene.add(glow);
   });
   // light beacon so the pad reads from down the shaft
   padBeamMat = new THREE.MeshBasicMaterial({ color: 0x2effa8, transparent: true, opacity: 0.07,
       depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   var beam = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.7, WALL_H, 24, 1, true), padBeamMat);
   beam.position.set(PAD.x, WALL_H / 2, PAD.z); scene.add(beam);
-  var padLight = new THREE.PointLight(0x2effa8, 16, 11, 1.9);
+  var padLight = new THREE.PointLight(0x2effa8, 7, 8, 2.0);
   padLight.position.set(PAD.x, 2.2, PAD.z); scene.add(padLight);
   padLightRef = padLight;
   // hanging sign, readable from both sides
@@ -2994,7 +2994,7 @@ function resetPickups() {
 }
 
 /* ---------------- Flashlight ---------------- */
-var flashlight = new THREE.SpotLight(0xfff1d6, 0, 26, 0.58, 0.55, 1.55);
+var flashlight = new THREE.SpotLight(0xfff1d6, 0, 24, 0.50, 0.5, 1.45);
 flashlight.position.set(0.18, -0.12, 0.05);
 flashlight.castShadow = true;
 flashlight.shadow.mapSize.set(1024, 1024);
@@ -3006,7 +3006,7 @@ camera.add(flashlight.target);
 var flashOn = true;
 var battery = 100;              // charge units; 100 = standard full cell
 var maxBattery = 100;
-var FLASH_INTENSITY = 120;
+var FLASH_INTENSITY = 135;
 var BATTERY_DRAIN = 100 / 300;  // Dark Shift: standard cell ~5 min continuous (6-min shift; pickups/flares cover rest)
 var lowBatteryWarned = false;
 function setFlashlight(on) {
@@ -3029,9 +3029,9 @@ function carriedCount() { return (carrying ? 1 : 0) + (backpackItem ? 1 : 0); }
 /* Apply owned upgrades to the hardware. Called on buy, reset and load. */
 function applyUpgrades() {
   var flash = save.upgrades.flash;
-  FLASH_INTENSITY = [120, 160, 205][flash];
-  flashlight.angle = [0.58, 0.68, 0.78][flash];
-  flashlight.distance = [26, 30, 34][flash];
+  FLASH_INTENSITY = [135, 175, 220][flash];
+  flashlight.angle = [0.50, 0.60, 0.70][flash];
+  flashlight.distance = [24, 28, 32][flash];
   BATTERY_DRAIN = (100 / 300) * [1, 0.65, 0.45][flash];
   maxBattery = save.upgrades.battery ? 150 : 100;
   if (flashOn && battery > 0) flashlight.intensity = FLASH_INTENSITY;
@@ -3936,9 +3936,9 @@ function applyBank(items, whoName) {
   sfx("bank");
   if (!quotaMet && bankedMoney >= QUOTA) {
     quotaMet = true;
-    padBeamMat.opacity = 0.055;
-    padLightRef.intensity = 30;
-    MAT.padGlow.emissiveIntensity = 2.4;
+    padBeamMat.opacity = 0.035;
+    padLightRef.intensity = 18;
+    MAT.padGlow.emissiveIntensity = 1.4;
     setTimeout(function () { sfx("quota"); }, 200);
     msg = "QUOTA MET — $" + bankedMoney + " BANKED. " +
       (mpActive() ? "EVERYONE TO THE PAD — HOLD E TO EXTRACT!" : "HOLD E ON THE PAD TO EXTRACT!");
@@ -4869,7 +4869,7 @@ var monster = {
     depthWrite: false, blending: THREE.AdditiveBlending
   }));
   lampGlow.scale.set(0.8, 0.8, 1); lampGlow.position.set(0, 0.24, 0.4); head.add(lampGlow);
-  var headlamp = new THREE.PointLight(0xffd9a0, 7, 8, 1.9);
+  var headlamp = new THREE.PointLight(0xffd9a0, 2.5, 5, 2.0);
   headlamp.position.set(0, 0.24, 0.55); head.add(headlamp);
   // long arms (shoulder pivots), right hand carries a pickaxe
   function makeArm(side) {
@@ -5923,10 +5923,10 @@ function animateMonster(dt, now) {
     : monster.state === "chase" ? 0xff2a18
     : (monster.state === "investigate" || monster.state === "search") ? 0xff7a2e : 0xffb52e;
   p.eyeMat.emissive.setHex(eyeColor);
-  p.eyeMat.emissiveIntensity = monster.state === "chase" ? 3.8 : 2.0 + monster.detection * 1.2;
+  p.eyeMat.emissiveIntensity = monster.state === "chase" ? 1.6 : 0.8 + monster.detection * 0.5;
   p.eyeGlow.material.color.setHex(eyeColor);
-  p.eyeGlow.material.opacity = monster.state === "chase" ? 0.85 : 0.45 + monster.detection * 0.3;
-  if (overtime) p.lampMat.emissiveIntensity = flashReduceOn ? 2.2 : 2.2 + Math.sin(now * 0.02) * 1.1;
+  p.eyeGlow.material.opacity = monster.state === "chase" ? 0.35 : 0.18 + monster.detection * 0.12;
+  if (overtime) p.lampMat.emissiveIntensity = flashReduceOn ? 1.0 : 1.0 + Math.sin(now * 0.02) * 0.5;
 }
 
 /* ---------------- The Auditor (second monster, Day 2+) ----------------
@@ -6502,8 +6502,8 @@ function animateAuditor(dt, now) {
   var p = auditor.parts;
   var stunned = auditor.stunTimer > 0;
   if (auditor.observed && !stunned && gameState === "playing") {
-    p.eyeGlow.material.opacity = 0.65;
-    p.eyeMat.emissiveIntensity = 2.2;
+    p.eyeGlow.material.opacity = 0.28;
+    p.eyeMat.emissiveIntensity = 0.9;
     return;   // statue-still, even mid-pose
   }
   var speed = gameState === "playing" ? auditor.speedCurrent : 0;
@@ -6531,8 +6531,8 @@ function animateAuditor(dt, now) {
     p.armL.rotation.x = -0.92 + Math.sin(now * 0.035) * 0.2;
     p.armR.rotation.x = Math.cos(now * 0.033) * 0.25;
   }
-  p.eyeGlow.material.opacity = auditor.windup > 0 ? 0.9 : 0.4;
-  p.eyeMat.emissiveIntensity = auditor.windup > 0 ? 3.2 : 1.5;
+  p.eyeGlow.material.opacity = auditor.windup > 0 ? 0.4 : 0.16;
+  p.eyeMat.emissiveIntensity = auditor.windup > 0 ? 1.4 : 0.6;
 }
 
 /* ---------------- Per-frame update ---------------- */
@@ -6976,7 +6976,7 @@ function animate(now) {
       flickerLight.light.intensity = flashReduceOn ? flickerLight.base : (on ? flickerLight.base * (0.9 + Math.random() * 0.15) : 2);
       flickerLight.glow.material.opacity = flashReduceOn ? 0.5 : (on ? 0.55 : 0.06);
     }
-    if (genLightMat) genLightMat.emissiveIntensity = flashReduceOn ? 1.35 : ((Math.sin(now * 0.004) > 0.2) ? 2.6 : 0.25);
+    if (genLightMat) genLightMat.emissiveIntensity = flashReduceOn ? 0.6 : ((Math.sin(now * 0.004) > 0.2) ? 1.1 : 0.12);
     // dust drifts down slowly and wraps (half-rate; LOW floor skips)
     animate._dustTick = (animate._dustTick || 0) + 1;
     if ((typeof GFX === "undefined" || GFX.quality() !== "low") && animate._dustTick % 2 === 0) {
@@ -7956,8 +7956,8 @@ function guestApplyStart(start, rejoined) {
   bankedCount = start.bankedCount || 0;
   quotaMet = !!start.quotaMet;
   if (quotaMet) {
-    padBeamMat.opacity = 0.055; padLightRef.intensity = 30;
-    MAT.padGlow.emissiveIntensity = 2.4;
+    padBeamMat.opacity = 0.035; padLightRef.intensity = 18;
+    MAT.padGlow.emissiveIntensity = 1.4;
   }
   if (start.gateOpen) flipPowerSwitch();
   if (start.shortcutOpen) flipShortcutLever();
@@ -8122,8 +8122,8 @@ function guestApplyEvent(msg) {
     sfx("bank");
     if (msg.quotaMet && !quotaMet) {
       quotaMet = true;
-      padBeamMat.opacity = 0.055; padLightRef.intensity = 30;
-      MAT.padGlow.emissiveIntensity = 2.4;
+      padBeamMat.opacity = 0.035; padLightRef.intensity = 18;
+      MAT.padGlow.emissiveIntensity = 1.4;
       setTimeout(function () { sfx("quota"); }, 200);
     }
   } else if (msg.kind === "gate") {
@@ -8552,8 +8552,8 @@ function guestApplySnapshot(snap) {
   QUOTA = snap.quota;
   if (snap.quotaMet && !quotaMet) {
     quotaMet = true;
-    padBeamMat.opacity = 0.055; padLightRef.intensity = 30;
-    MAT.padGlow.emissiveIntensity = 2.4;
+    padBeamMat.opacity = 0.035; padLightRef.intensity = 18;
+    MAT.padGlow.emissiveIntensity = 1.4;
   }
   if (snap.overtime && !overtime) setAlarm(true);
   if (snap.gate && !gateOpen) flipPowerSwitch();
@@ -9062,7 +9062,7 @@ function updateCrewModel(entry, dt) {
   }
   m.head.rotation.x = -(entry.pitch || 0) * 0.7;
   var lightOn = entry.flashOn && !entry.dead;
-  m.spot.intensity = lightOn ? 85 : 0;
+  m.spot.intensity = lightOn ? 95 : 0;
   m.cone.visible = lightOn;
   m.lampGlow.material.opacity = lightOn ? 0.65 : 0.12;
   // carried loot in the right hand
@@ -10103,7 +10103,7 @@ var X = (function () {
   }
 
   /* ---------- darkness companions ---------- */
-  var aura = new THREE.PointLight(0x5a6a90, 0.22, 2.8, 1.8);   // faint 2-3m silhouette only; torch is sight
+  var aura = new THREE.PointLight(0x5a6a90, 0.05, 1.6, 2.0);   // Pitch: barely arms-length; torch is sight
   camera.add(aura); aura.position.set(0, 0, 0.1);
   var moteGeo = new THREE.BufferGeometry(), moteN = 260, moteP = new Float32Array(moteN * 3), moteS = [];
   for (var mi = 0; mi < moteN; mi++) {
@@ -10653,16 +10653,16 @@ var GFX = (function () {
       });
       if (!glow || !bulb) return;
       var teal = light && light.color.getHex() === 0x8fe8d8;
-      var cone = new THREE.Mesh(coneGeo, beamMat(teal ? 0x6fd8c8 : 0xffb664, 0.022));
+      var cone = new THREE.Mesh(coneGeo, beamMat(teal ? 0x6fd8c8 : 0xffb664, 0.008));
       cone.position.y = bulb.position.y - 1.4; cone.userData.gfx = true; g.add(cone);
-      glow.scale.set(0.55, 0.55, 1); glow.material.opacity = 0.16;
+      glow.scale.set(0.4, 0.4, 1); glow.material.opacity = 0.05;
       blob(0.001, 0.001, 0, 0, 0.02, g);
       lampRigs.push({ g: g, cone: cone, glow: glow, real: light, y: bulb.position.y - 0.1 });
       if (!light) spareLamps.push({ x: g.position.x, z: g.position.z, y: bulb.position.y - 0.1 });
     });
     X.lights.forEach(function (l) { spareLamps.push(l); });
     for (var i = 0; i < 5; i++) {
-      var p = new THREE.PointLight(0xffa552, 0, 9.5, 1.8);
+      var p = new THREE.PointLight(0xffa552, 0, 6.5, 2.0);
       scene.add(p); pool.push(p);
     }
   }
@@ -10678,7 +10678,7 @@ var GFX = (function () {
       p.position.set(l.x, l.y, l.z);
       // fade out as the lamp drops toward the edge of the pool, so no popping
       var edge = spareLamps[pool.length] ? smooth(0, 4, spareLamps[pool.length].d - l.d) : 1;
-      p.intensity = (l.intensity || 2.6) * edge;
+      p.intensity = (l.intensity || 0.9) * edge;
       p.color.setHex(alarmOn() ? 0xff3c28 : l.color || 0xffa552);
     });
   }
@@ -11101,15 +11101,15 @@ var GFX = (function () {
     environment();
     MAT.mineral.emissiveIntensity = 0.04; MAT.mineralCore.emissiveIntensity = 0.06;
     flashlight.map = cookie();
-    flashlight.penumbra = 0.7;
+    flashlight.penumbra = 0.55;
     flashlight.position.set(0.2, -0.16, -0.12);
     flashlight.shadow.normalBias = 0.03;
     flashlight.shadow.bias = -0.0008;
     flashBase = flashlight.color.clone();
-    scene.fog.color.setHex(0x010203); scene.fog.density = 0.05;
+    scene.fog.color.setHex(0x000000); scene.fog.density = 0.065;
     scene.background.setHex(0x000000);
-    padBeamMat.opacity = 0.022; MAT.padGlow.emissiveIntensity = 1.3;
-    hemiLight.intensity = 0.045; ambientLight.intensity = 0.03;
+    padBeamMat.opacity = 0.012; MAT.padGlow.emissiveIntensity = 0.65;
+    hemiLight.intensity = 0.012; ambientLight.intensity = 0.008;
     buttons();
     applyQuality();
     if (renderer.compileAsync) {
@@ -11689,8 +11689,8 @@ var W2 = (function () {
         e.intensity = lampOrig[i] * scale;
         e.light.intensity = e.intensity;
       });
-      hemiLight.intensity = 0.05 * (0.35 + 0.65 * scale);
-      ambientLight.intensity = 0.032 * (0.35 + 0.65 * scale);
+      hemiLight.intensity = 0.013 * (0.35 + 0.65 * scale);
+      ambientLight.intensity = 0.009 * (0.35 + 0.65 * scale);
     });
   }
 
@@ -11766,7 +11766,7 @@ var W2 = (function () {
           toast("ARTIFACT BOUNTY +$" + bonus + " — $" + bankedMoney + " / $" + QUOTA, 3200);
           if (!quotaMet && bankedMoney >= QUOTA) {
             quotaMet = true;
-            padBeamMat.opacity = 0.055; padLightRef.intensity = 30;
+            padBeamMat.opacity = 0.035; padLightRef.intensity = 18;
             toast("QUOTA MET — EVERYONE TO THE PAD, HOLD E TO EXTRACT!", 4200);
           }
           refreshHUD();
@@ -13022,7 +13022,7 @@ var W3 = (function () {
     var x = tileX(c), z = tileZ(r);
     sbox(1.5, 0.09, 0.34, whiteMat, x, WALL_H - 0.16, z, 0, false);
     sbox(1.34, 0.05, 0.24, smat(0x222222, 0.4, 0, color, 0.5), x, WALL_H - 0.22, z, 0, false);
-    intensity = intensity * 0.38; var l = new THREE.PointLight(color, intensity, dist || 9.5, 1.8);
+    intensity = intensity * 0.15; var l = new THREE.PointLight(color, intensity, dist || 6.5, 2.0);
     l.position.set(x, WALL_H - 0.55, z);
     stationGroup.add(l);
     stationLights.push({ light: l, color: color, intensity: intensity });
@@ -13287,7 +13287,7 @@ var W3 = (function () {
     var x = tileX(c), z = tileZ(r);
     dbox(0.5, 0.12, 0.5, darkMat, x, WALL_H - 0.14, z, 0, false);
     dbox(0.34, 0.06, 0.34, smat(0x222222, 0.4, 0, color, 0.5), x, WALL_H - 0.22, z, 0, false);
-    intensity = intensity * 0.38; var l = new THREE.PointLight(color, intensity, 9.5, 1.8);
+    intensity = intensity * 0.15; var l = new THREE.PointLight(color, intensity, 6.5, 2.0);
     l.position.set(x, WALL_H - 0.55, z);
     derelictGroup.add(l);
     derelictLights.push({ light: l, color: color, intensity: intensity });
@@ -13587,15 +13587,15 @@ var W3 = (function () {
       else p.group.position.set(quarryPickupPos[i].x, 0, quarryPickupPos[i].z);
     });
     if (station) {
-      scene.fog.color.setHex(0x050d12); scene.fog.density = 0.04;
-      scene.background.setHex(0x02070a);
+      scene.fog.color.setHex(0x000000); scene.fog.density = 0.058;
+      scene.background.setHex(0x000000);
       hemiLight.color.setHex(0x39525e); ambientLight.color.setHex(0x1c2c33);
     } else if (derelict) {
-      scene.fog.color.setHex(0x120a06); scene.fog.density = 0.045;
-      scene.background.setHex(0x070302);
+      scene.fog.color.setHex(0x000000); scene.fog.density = 0.062;
+      scene.background.setHex(0x000000);
       hemiLight.color.setHex(0x5e4232); ambientLight.color.setHex(0x33241a);
     } else {
-      scene.fog.color.setHex(0x010203); scene.fog.density = 0.05;
+      scene.fog.color.setHex(0x000000); scene.fog.density = 0.065;
       scene.background.setHex(0x000000);
       hemiLight.color.setHex(0x4a4238); ambientLight.color.setHex(0x2e2a24);
     }
@@ -14961,9 +14961,9 @@ var W4 = (function () {
   var tutorial = { active: false, step: 0, sawTorch: false };
   var TUT_STEPS = [
     "Follow the doorway out of the spawn room",
-    "Loot does not glow — sweep your flashlight, press E to take",
+    "Pitch black: loot does not glow — sweep your flashlight, press E to take",
     "Carry it back to the extraction pad to bank it",
-    "Press F — your torch is life. Some things see it too",
+    "Press F — without your torch you are blind. Some things see it too",
     "Bank the quota, stand on the pad, HOLD E to extract"
   ];
   function tutorialWanted() {
@@ -15129,6 +15129,7 @@ var W4 = (function () {
   }
   function changelogHTML() {
     return "<h2>CHANGELOG</h2>" +
+      "<h4>WAVE 8 · BUILD 1.8.2 — PITCH</h4><p>Darker still. Ambient light is nearly gone, lamps are rare dim pools, and your flashlight cone is the only real sight you have. Loot still does not glow. Navigate by beam, sound, and the faint extraction beacon. Brightness slider in Settings if you need it.</p>" +
       "<h4>WAVE 8 · BUILD 1.8.1 — DARK SHIFT</h4><p>It is properly dark now. Without your flashlight you see almost nothing; loot no longer glows — sweep the beam, watch for glints, mind the battery. Flares and teammate torches matter. Brightness slider in Settings if you need it.</p>" +
       "<h4>WAVE 8 · BUILD 1.8.0 — OVERHAUL</h4><p>Secret areas and landmarks on every map, smarter/personality monsters, throw/catch loot and two-person cargo, dynamic mission events (cave-ins, blackouts, floods, alarms, locked escape), crew vault two-switch objective, emotes/shove/toss, candidate 1.10 polish cherry-picked and dust-gated.</p>" +
       "<h4>WAVE 7 · BUILD 1.7.0 — THE SHIP</h4><p>Everyone spawns aboard the SSV Clockwork: walk the cabin, pick a destination at the nav console (planet in the window), ready up, pull the land lever. Bunks, store/evidence/locker terminals, trophy shelf, crew votes. Menus stay as a fast path.</p>" +
@@ -16577,7 +16578,7 @@ var DeadShiftW6 = (function () {
    hub, never a maze.
    ===================================================================== */
 var W7 = (function () {
-  var VERSION = "WAVE 8 · BUILD 1.8.1 · PROTOCOL 3";
+  var VERSION = "WAVE 8 · BUILD 1.8.2 · PROTOCOL 3";
   function $(id) { return document.getElementById(id); }
   function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
   function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
@@ -17579,15 +17580,15 @@ var W8ENV = (function () {
      Never applied while aboard the ship; overtime keeps its red
      hemi/ambient (alarm owns those) and only fog/bg/exposure hold. */
   var PALETTES = {
-    quarry:   { fog: 0x030201, density: 0.055, bg: 0x010100,
-                hemi: 0x6a5138, hemiI: 0.045, amb: 0x3a2a1c, ambI: 0.030,
-                exposure: 1.02 },
-    station:  { fog: 0x010608, density: 0.047, bg: 0x000203,
-                hemi: 0x4a7a8a, hemiI: 0.055, amb: 0x223a44, ambI: 0.035,
-                exposure: 1.05 },
-    derelict: { fog: 0x060201, density: 0.052, bg: 0x020100,
-                hemi: 0x7a4630, hemiI: 0.045, amb: 0x40241a, ambI: 0.030,
-                exposure: 1.00 }
+    quarry:   { fog: 0x000000, density: 0.065, bg: 0x000000,
+                hemi: 0x6a5138, hemiI: 0.012, amb: 0x3a2a1c, ambI: 0.008,
+                exposure: 0.98 },
+    station:  { fog: 0x000000, density: 0.058, bg: 0x000000,
+                hemi: 0x4a7a8a, hemiI: 0.015, amb: 0x223a44, ambI: 0.010,
+                exposure: 1.00 },
+    derelict: { fog: 0x000000, density: 0.062, bg: 0x000000,
+                hemi: 0x7a4630, hemiI: 0.012, amb: 0x40241a, ambI: 0.008,
+                exposure: 0.96 }
   };
   function applyPalette(mapId) {
     safe(function () {
@@ -17748,7 +17749,7 @@ var W8ENV = (function () {
     return s;
   }
   function addLight(mapId, color, intensity, dist, x, y, z, flicker) {
-    intensity = intensity * 0.55; var l = new THREE.PointLight(color, intensity, dist || 8, 1.8);
+    intensity = intensity * 0.22; var l = new THREE.PointLight(color, intensity, dist || 6, 2.0);
     l.position.set(x, y, z);
     groups[mapId].add(l);
     var rec = { light: l, color: color, intensity: intensity, map: mapId,
@@ -21388,7 +21389,7 @@ var W8EVT = (function () {
 
   /* Emergency / klaxon lights: pre-created at intensity 0 so toggling
      never recompiles shaders mid-shift. */
-  var emergencyLight = new THREE.PointLight(0xff2a18, 0, 17, 1.7);
+  var emergencyLight = new THREE.PointLight(0xff2a18, 0, 11, 2.0);
   emergencyLight.position.set(0, 2.9, 0); scene.add(emergencyLight);
   var klaxonLight = new THREE.PointLight(0xff3c1e, 0, 15, 1.7);
   klaxonLight.position.set(0, 2.6, 0); scene.add(klaxonLight);
@@ -21490,7 +21491,7 @@ var W8EVT = (function () {
       if (flicker) {
         e.light.intensity = e.intensity * (Math.random() > 0.45 ? 0.25 + Math.random() * 0.6 : 0.03);
       } else {
-        e.light.intensity = Math.min(e.intensity, 0.45);   // emergency trickle
+        e.light.intensity = Math.min(e.intensity, 0.12);   // Pitch: near-total blackout trickle
         e.light.color.setHex(0xff2a18);
       }
     });
@@ -21499,7 +21500,7 @@ var W8EVT = (function () {
       if (!flicker) e.sp.material.color.setHex(0xff5a3c);
     });
     emergencyLight.position.set(z.x, 2.9, z.z);
-    emergencyLight.intensity = flicker ? 0 : 5.5;
+    emergencyLight.intensity = flicker ? 0 : 2.0;
   }
   function clearBlackout() {
     darkened.forEach(function (e) {
@@ -22399,7 +22400,7 @@ var W8MP = (function () {
         var glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex,
           color: 0xff5a3c, transparent: true, opacity: 0.55,
           depthWrite: false, blending: THREE.AdditiveBlending }));
-        glow.scale.set(0.9, 0.9, 1); glow.position.copy(lamp.position); g.add(glow);
+        glow.scale.set(0.6, 0.6, 1); glow.position.copy(lamp.position); g.add(glow);
         var sign = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.43),
           new THREE.MeshStandardMaterial({
             map: signTexture(sw.name, sw.sub + " · TWO-SWITCH VAULT", "#1c1410", "#ffb52e"),
@@ -22571,8 +22572,8 @@ var W8MP = (function () {
     if (!quotaMet && bankedMoney >= QUOTA) {
       quotaMet = true;
       safe(function () {
-        padBeamMat.opacity = 0.055; padLightRef.intensity = 30;
-        MAT.padGlow.emissiveIntensity = 2.4;
+        padBeamMat.opacity = 0.035; padLightRef.intensity = 18;
+        MAT.padGlow.emissiveIntensity = 1.4;
       });
       setTimeout(function () { safe(function () { sfx("quota"); }); }, 200);
     }
@@ -23905,16 +23906,16 @@ var W8MP = (function () {
 })();
 
 
-/* ===== WAVE 8.1 DARK SHIFT (protocol 3, save/settings additive) =====
+/* ===== WAVE 8.2 PITCH (protocol 3, save/settings additive) =====
    Direction: flashlight essential, Lethal-Company dark, loot does not glow.
    Palettes/lamps/loot emissives edited at source; this module owns the
    brightness accessibility slider + ship/shift ambient enforcement. */
 var DeadShiftDark = (function () {
   function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
   if (typeof settings.brightness !== "number") settings.brightness = 1.0;
-  var BASE = { quarry: { hemi: 0.045, amb: 0.030, exp: 1.02 },
-               station: { hemi: 0.055, amb: 0.035, exp: 1.05 },
-               derelict: { hemi: 0.045, amb: 0.030, exp: 1.00 } };
+  var BASE = { quarry: { hemi: 0.012, amb: 0.008, exp: 0.98 },
+               station: { hemi: 0.015, amb: 0.010, exp: 1.00 },
+               derelict: { hemi: 0.012, amb: 0.008, exp: 0.96 } };
   function curMapId() {
     try { return (typeof DeadShiftW3 !== "undefined" && DeadShiftW3.currentMap && DeadShiftW3.currentMap()) || save.map || "quarry"; }
     catch (e) { return "quarry"; }
@@ -23928,8 +23929,8 @@ var DeadShiftDark = (function () {
       }
       var base = BASE[curMapId()] || BASE.quarry;
       var alarm = typeof overtime !== "undefined" && overtime;
-      hemiLight.intensity = base.hemi * b * (alarm ? 1.8 : 1);
-      ambientLight.intensity = base.amb * b * (alarm ? 1.8 : 1);
+      hemiLight.intensity = base.hemi * b * (alarm ? 1.5 : 1);
+      ambientLight.intensity = base.amb * b * (alarm ? 1.5 : 1);
       renderer.toneMappingExposure = base.exp * Math.pow(b, 0.7);
     });
   }
@@ -23953,7 +23954,7 @@ var DeadShiftDark = (function () {
   });
   apply();
   setInterval(apply, 150);
-  return { apply: apply, version: "WAVE 8 · BUILD 1.8.1 · PROTOCOL 3",
+  return { apply: apply, version: "WAVE 8 · BUILD 1.8.2 · PROTOCOL 3",
     state: function () { return { brightness: settings.brightness,
       hemi: hemiLight.intensity, amb: ambientLight.intensity,
       exposure: renderer.toneMappingExposure,
