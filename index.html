@@ -1354,12 +1354,16 @@ var SUITS = {
   amber:  { name: "AMBER",  hex: 0xd88a1e, css: "#d88a1e" },
   teal:   { name: "TEAL",   hex: 0x159a86, css: "#159a86" },
   violet: { name: "VIOLET", hex: 0x7a4fd0, css: "#7a4fd0" },
-  crimson:{ name: "CRIMSON",hex: 0xb03030, css: "#b03030" }
+  crimson:{ name: "CRIMSON",hex: 0xb03030, css: "#b03030" },
+  gold:   { name: "FOREMAN GOLD", hex: 0xd8a820, css: "#d8a820" },
+  void:   { name: "VOID BLACK", hex: 0x23232e, css: "#3a3a4a" },
+  pearl:  { name: "PEARL WHITE", hex: 0xe8e2d4, css: "#e8e2d4" }
 };
 function defaultSave() {
   return { day: 1, bank: 0, medkits: 0, suit: "amber",
-           upgrades: { flash: 0, battery: 0, backpack: 0, stun: 0, boots: 0, flares: 0 },
+           upgrades: { flash: 0, battery: 0, backpack: 0, stun: 0, boots: 0, flares: 0, sensor: 0, decoy: 0, medgel: 0 },
            seals: [false, false, false], notes: [], ended: false, difficulty: "standard",
+           xp: 0, title: "", contracts: [],
            career: { shifts: 0, extractions: 0, deaths: 0, downs: 0, revives: 0, loot: 0, bestDay: 1 } };
 }
 function sanitizeSave(raw) {
@@ -1380,16 +1384,27 @@ function sanitizeSave(raw) {
     s.upgrades.stun = num(raw.upgrades.stun, 0, 1, 0);
     s.upgrades.boots = num(raw.upgrades.boots, 0, 2, 0);
     s.upgrades.flares = num(raw.upgrades.flares, 0, 1, 0);
+    s.upgrades.sensor = num(raw.upgrades.sensor, 0, 1, 0);
+    s.upgrades.decoy = num(raw.upgrades.decoy, 0, 2, 0);
+    s.upgrades.medgel = num(raw.upgrades.medgel, 0, 3, 0);
   }
   if (Array.isArray(raw.seals)) s.seals = [!!raw.seals[0], !!raw.seals[1], !!raw.seals[2]];
   if (Array.isArray(raw.notes)) s.notes = raw.notes.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 8 && a.indexOf(n) === i; });
   s.ended = !!raw.ended;
-  if (raw.difficulty === "hardcore") s.difficulty = "hardcore";
+  if (raw.difficulty === "hardcore" || raw.difficulty === "nightmare") s.difficulty = "nightmare";
+  else if (raw.difficulty === "rookie") s.difficulty = "rookie";
+  s.xp = num(raw.xp, 0, 99999999, 0);
+  if (typeof raw.title === "string") s.title = raw.title.slice(0, 32);
+  if (Array.isArray(raw.contracts)) s.contracts = raw.contracts.filter(function (c) { return typeof c === "string"; }).slice(0, 3);
   if (raw.career && typeof raw.career === "object") {
     ["shifts","extractions","deaths","downs","revives","loot"].forEach(function (k) {
       s.career[k] = num(raw.career[k], 0, 99999999, 0);
     });
     s.career.bestDay = num(raw.career.bestDay, 1, 999, 1);
+  }
+  if (raw.xp === undefined && s.career.shifts > 0) {
+    s.xp = Math.min(2500, s.career.extractions * 100 + s.career.shifts * 25 +
+      Math.floor(s.career.loot / 50));
   }
   return s;
 }
@@ -1410,6 +1425,7 @@ var settings = {
   volume: 0.9,     // master 0-1
   musicVol: 1.0,   // relative music layer; 1.0 = pre-settings volume
   reduceMotion: false,
+  showPerf: false,
   seenTips: []     // onboarding tips shown (NOT field notes; those live in save.notes)
 };
 function loadSettings() {
@@ -1422,6 +1438,7 @@ function loadSettings() {
     if (typeof o.volume === "number") settings.volume = Math.max(0, Math.min(1, o.volume));
     if (typeof o.musicVol === "number") settings.musicVol = Math.max(0, Math.min(1, o.musicVol));
     if (typeof o.reduceMotion === "boolean") settings.reduceMotion = o.reduceMotion;
+    if (typeof o.showPerf === "boolean") settings.showPerf = o.showPerf;
     if (Array.isArray(o.seenTips)) settings.seenTips = o.seenTips.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 8 && a.indexOf(n) === i; });
   } catch (e) {}
 }
@@ -1606,7 +1623,16 @@ var STORE = [
     levelLabel: function (lvl) { return "IN STOCK: " + lvl + " / 3"; },
     desc: function (lvl) {
       return "Carry stocked medkits into the shift; press H to heal +40. Each use consumes one from stock. " +
-        (lvl >= 3 ? "Stock full." : "Found medkits in the Quarry still work too."); } }
+        (lvl >= 3 ? "Stock full." : "Found medkits in the Quarry still work too."); } },
+  { id: "sensor", name: "Motion Sensor", max: 1, prices: [300], unlock: 2,
+    levelLabel: function (lvl) { return lvl ? "FITTED · R TOGGLES" : "NOT ISSUED · CAREER LV 2"; },
+    desc: function () { return "R toggles a motion ping: direction + distance band to the nearest thing moving in the dark. Runs on its own cell — pings cost charge, and it cannot tell you WHAT it found."; } },
+  { id: "decoy", name: "Decoy Noisemaker", max: 2, prices: [300, 250], unlock: 3,
+    levelLabel: function (lvl) { return lvl === 0 ? "NOT ISSUED · CAREER LV 3" : "ISSUED · " + (lvl + 1) + " PER SHIFT · Z"; },
+    desc: function () { return "Z throws a clattering decoy that screams for 6 seconds. The Foreman and the Hush go to investigate IT instead of you. Mk.2 carries 3 per shift."; } },
+  { id: "medgel", name: "Med-Gel Stock", max: 3, prices: [100, 100, 100], unlock: 2,
+    levelLabel: function (lvl) { return "IN STOCK: " + lvl + " / 3 · J"; },
+    desc: function () { return "J: slap gel on a downed teammate for an instant revive, on yourself to stabilize while down (+bleed time), or patch +25 health standing. One use each."; } }
 ];
 function storeLevel(item) {
   return item.id === "medkits" ? save.medkits : save.upgrades[item.id];
@@ -3941,14 +3967,14 @@ function finishShift(won, titleHtml, reason) {
   if (document.pointerLockElement) document.exitPointerLock();
   if (won) {
     sfx("win");
-    var bonus = overtime ? 0 : Math.floor(Math.max(0, SHIFT_LEN - missionElapsed())) * 2;
-    var payout = bankedMoney + bonus;
+    var bonus = overtime ? 0 : Math.floor(Math.max(0, SHIFT_LEN - missionElapsed())) * 2 * (shiftCfg.bonusMult || 1);
+    var payout = Math.round((bankedMoney + bonus) * (shiftCfg.payoutMult || 1));
     var finishedDay = save.day;
     X.ending(true); X.commit();
     save.bank += payout;
     save.day += 1;
     persistSave();
-    var next = dayConfig(save.day);
+    var next = shiftConfigFor(save.day, 1);
     var sealsDone = (save.seals || []).filter(Boolean).length;
     el["win-stats"].innerHTML = endShiftStats(
       "LOOT&nbsp; <b>$" + bankedMoney + "</b> · SPEED BONUS&nbsp; <b>$" + bonus + "</b>" +
@@ -4485,7 +4511,7 @@ document.getElementById("start-shift-btn").addEventListener("click", function ()
   else if (lookMode === "drag") beginPlay("drag");
   else requestLock(false);
 });
-document.getElementById("hq-drag-btn").addEventListener("click", function () { beginPlay("drag"); });
+document.getElementById("hq-drag-btn").addEventListener("click", function () { if (!mpActive()) resetGame(); beginPlay("drag"); });
 document.getElementById("drag-btn").addEventListener("click", function () {
   resetGame(); beginPlay("drag");
 });
@@ -6483,7 +6509,7 @@ function updatePlayer(dt) {
   // stamina gates sprinting (a power core drains it twice as fast;
   // Stamina Boots stretch both drain and recovery)
   var sprinting = wantSprint && moving && fwdIn > 0.1 && !player.exhausted;
-  var bootsDrain = [1, 1.35, 1.7][save.upgrades.boots];
+  var bootsDrain = [1, 1.35, 1.7][save.upgrades.boots] / (shiftCfg.staminaDrainMult || 1);
   var bootsRegen = [1, 1.25, 1.5][save.upgrades.boots];
   if (sprinting) {
     player.stamina = Math.max(0, player.stamina - dt / ((carryingHeavy() ? 2.2 : 4.5) * bootsDrain));
@@ -6925,7 +6951,7 @@ function animate(now) {
    A BroadcastChannel loopback transport with the same protocol is
    included for same-device testing (two tabs) via DeadShiftMP hooks.
    ===================================================================== */
-var MP_PROTOCOL = 2;
+var MP_PROTOCOL = 3;
 var MP_MAX_CREW = 4;
 var MP_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";   // no look-alikes
 var BLEED_OUT_LEN = 45, REVIVE_LEN = 3, REVIVE_HP = 45;
@@ -6950,7 +6976,9 @@ function mpMyGear() {
     backpack: !!save.upgrades.backpack,
     stun: !!save.upgrades.stun,
     flash: save.upgrades.flash,
-    boots: save.upgrades.boots
+    boots: save.upgrades.boots,
+    sensor: !!save.upgrades.sensor, decoy: save.upgrades.decoy,
+    medgel: save.upgrades.medgel, medkits: save.medkits, flares: save.upgrades.flares, title: save.title || "" 
   };
 }
 function makeCrewEntry(id, name, gear, isLocal, isHost) {
@@ -6966,6 +6994,14 @@ function makeCrewEntry(id, name, gear, isLocal, isHost) {
     carryingId: null, packId: null,
     hasBackpack: !!(gear && gear.backpack),
     hasStun: !!(gear && gear.stun),
+    hasSensor: !!(gear && gear.sensor),
+    decoyLevel: gear ? Math.max(0, Math.min(2, gear.decoy | 0)) : 0,
+    decoyCharges: gear && gear.decoy ? gear.decoy + 1 : 0, decoyCd: 0,
+    medgel: gear ? Math.max(0, Math.min(3, gear.medgel | 0)) : 0,
+    title: gear && gear.title ? String(gear.title).slice(0, 32) : "",
+    peerId: null, speaking: false,
+    medkitStock: gear ? Math.max(0, Math.min(3, gear.medkits | 0)) : 0,
+    flareCharges: gear && gear.flares ? 5 : 2,
     stunCharges: gear && gear.stun ? 2 : 0, stunCd: 0,
     ready: false, disconnectedAt: 0, lastStateAt: 0, lastPosX: 0, lastPosZ: 0,
     model: null, renderPos: new THREE.Vector3(SPAWN.x, 0, SPAWN.z),
@@ -7432,7 +7468,7 @@ function joinRoomFromUI() {
 }
 function guestSendHello(name) {
   mpSendToHost({
-    t: "hello", v: MP_PROTOCOL, name: name, token: mp.token, gear: mpMyGear()
+    t: "hello", v: MP_PROTOCOL, name: name, token: mp.token, gear: mpMyGear(), peerId: (mp.peer && mp.peer.id) || null
   });
 }
 function joinFailed(msg) {
@@ -7591,6 +7627,7 @@ function hostHandleHello(conn, msg) {
   }
   var entry = makeCrewEntry("g" + (mpNextGuestSeq++), msg.name, msg.gear || {}, false, false);
   entry.token = msg.token || null;
+  entry.peerId = typeof msg.peerId === "string" ? msg.peerId.slice(0, 80) : null;
   entry.conn = conn;
   entry.lastHeard = performance.now();
   entry.lastStateAt = performance.now();
@@ -7943,6 +7980,7 @@ function guestHandleMessage(msg) {
     return;
   }
   if (msg.t === "end") { guestApplyEnd(msg); return; }
+  if (msg.t === "w2" && typeof W2 !== "undefined" && W2.guestMessage) { W2.guestMessage(msg); return; }
   if (msg.t === "event") { guestApplyEvent(msg); return; }
 }
 function guestApplyEvent(msg) {
@@ -8055,6 +8093,8 @@ function guestApplyEvent(msg) {
     stunCharges = msg.charges;
     stunCooldown = msg.cooldown;
     refreshHUD();
+  } else if (typeof W2 !== "undefined" && W2.guestEvent) {
+    W2.guestEvent(msg);
   }
 }
 function showStunArc(sx, sy, sz, tx, ty, tz) {
@@ -8115,6 +8155,8 @@ function hostHandleGuestMessage(entry, msg) {
                                z: msg.z, name: entry.name, suit: entry.suit });
       }
     });
+  } else if (msg.t === "w2" && typeof W2 !== "undefined" && W2.hostMessage) {
+    W2.hostMessage(entry, msg);
   } else if (msg.t === "leave") {
     hostGuestDisconnected(entry);
   }
@@ -8130,21 +8172,35 @@ function hostApplyGuestState(entry, msg) {
   // honest movement (sprint 7.4 m/s + knockback + latency slack)
   var dx = nx - entry.pos.x, dz = nz - entry.pos.z;
   var dist = Math.hypot(dx, dz);
-  var maxStep = 11 * dtPacket + 1.6;
-  if (dist > maxStep && dist > 0.001) {
-    nx = entry.pos.x + dx / dist * maxStep;
-    nz = entry.pos.z + dz / dist * maxStep;
+  /* Wave 2 anti-cheat-lite: movement credit bucket. Honest sprint is
+     7.4 m/s; credit accrues at 8.6 m/s with a 2.6m burst cap for
+     knockback/lag, so sustained speed hacks clamp without
+     rubber-banding honest play. */
+  var vmax = entry.downed ? 1.15 : entry.heavy ? 4.9 : 7.4;
+  var cap = entry.downed ? 0.7 : 2.6;
+  entry.moveCredit = Math.min(cap, (entry.moveCredit === undefined ? cap : entry.moveCredit) +
+    (vmax * 1.12 + 0.3) * Math.min(dtPacket, 0.5));
+  if (dist > entry.moveCredit && dist > 0.001) {
+    nx = entry.pos.x + dx / dist * entry.moveCredit;
+    nz = entry.pos.z + dz / dist * entry.moveCredit;
+    dist = entry.moveCredit;
   }
+  entry.moveCredit -= dist;
+  entry.obsSpeed = (entry.obsSpeed || 0) * 0.6 + (dist / Math.max(dtPacket, 0.04)) * 0.4;
   // never let a clamped/stale packet park the entry inside geometry:
   // hold the last clear spot until the guest reports a clear one
   if (collides(nx, nz)) { nx = entry.pos.x; nz = entry.pos.z; }
   entry.pos.x = nx; entry.pos.z = nz;
   entry.yaw = Number(msg.yaw) || 0;
-  entry.pitch = Number(msg.pitch) || 0;
-  entry.crouching = !!msg.crouch;
-  entry.sprinting = !!msg.sprint;
-  entry.moving = !!msg.moving;
-  entry.noise = Math.max(0, Math.min(14, Number(msg.noise) || 0));
+  entry.pitch = Math.max(-1.5, Math.min(1.5, Number(msg.pitch) || 0));
+  /* senses derived host-side from accepted movement: a guest cannot
+     claim silence while sprinting */
+  entry.moving = entry.obsSpeed > 0.35;
+  entry.sprinting = entry.obsSpeed > 5.0;
+  entry.crouching = !!msg.crouch && entry.obsSpeed <= 2.6;
+  entry.noise = !entry.moving ? 0 : entry.downed ? 3.2 : entry.crouching ? 2.6
+    : entry.sprinting ? 11 : 5.5;
+  if (entry.heavy && entry.moving) entry.noise += 1.2;
   entry.flashOn = !!msg.flash;
   entry.grounded = msg.grounded !== false;
   entry.extractHold = !!msg.extractHold;
@@ -8159,7 +8215,8 @@ function hostReject(entry, msg) {
 }
 function hostHandleRequest(entry, msg) {
   if (mp.state !== "shift" || payoutApplied) return;
-  if (entry.downed || entry.dead || entry.disconnectedAt) return;
+  if (entry.dead || entry.disconnectedAt) return;
+  if (entry.downed && msg.kind !== "medgel") return;   // downed miners may med-gel stabilize
   var kind = msg.kind;
   if (kind === "loot") {
     var item = lootItems[msg.id];
@@ -8257,6 +8314,8 @@ function hostHandleRequest(entry, msg) {
     mpSendToEntry(entry, { t: "event", kind: "battery" });
   } else if (kind === "medkitStock") {
     if (entry.hp >= 100) { hostReject(entry, "HEALTH FULL — SAVE IT FOR LATER"); return; }
+    if ((entry.medkitStock | 0) <= 0) { hostReject(entry, "NO MEDKITS IN STOCK"); return; }
+    entry.medkitStock--;
     entry.hp = Math.min(100, entry.hp + 40);
     mpSendToEntry(entry, { t: "event", kind: "heal", hp: entry.hp, stock: true,
       msg: "PATCHED UP — HEALTH " + Math.ceil(entry.hp) });
@@ -8265,10 +8324,14 @@ function hostHandleRequest(entry, msg) {
   } else if (kind === "flare") {
     var fx = Number(msg.x), fz = Number(msg.z);
     if (!isFinite(fx) || !isFinite(fz) || Math.hypot(fx - entry.pos.x, fz - entry.pos.z) > 9) return;
+    if ((entry.flareCharges | 0) <= 0) { hostReject(entry, "NO FLARES LEFT"); return; }
+    entry.flareCharges--;
     X.addFlare(fx, fz);
     mpBroadcast({ t: "event", kind: "flare", x: fx, z: fz });
   } else if (kind === "stun") {
     hostHandleStunRequest(entry, Number(msg.yaw) || 0);
+  } else if (typeof W2 !== "undefined" && W2.hostRequest) {
+    W2.hostRequest(entry, msg);
   }
 }
 function hostHandleStunRequest(entry, yaw) {
@@ -8614,8 +8677,8 @@ function finishShiftMP(won, titleHtml, reason) {
   mp.state = "ended";
   var elapsed = missionElapsed();
   var bonus = won && !overtime
-    ? Math.floor(Math.max(0, SHIFT_LEN - elapsed)) * 2 : 0;
-  var payout = won ? bankedMoney + bonus : 0;
+    ? Math.floor(Math.max(0, SHIFT_LEN - elapsed)) * 2 * (shiftCfg.bonusMult || 1) : 0;
+  var payout = won ? Math.round((bankedMoney + bonus) * (shiftCfg.payoutMult || 1)) : 0;
   // who gets paid: alive and extracted (living, or downed ON the pad);
   // dead and left-behind downed miners get nothing
   var paidIds = {};
@@ -10171,7 +10234,7 @@ var X = (function () {
   return { lights: lights, config: config, reset: reset, commit: commit, interact: interact, take: take, candidates: candidates,
     prompt: prompt, closeNote: closeNote, objective: objective, regionName: regionName, danger: danger, threat: threat,
     tick: tick, update: update, hear: hear, snap: snap, apply: apply, stunTargets: stunTargets, beasts: beasts,
-    addFlare: addFlare, throwFlare: throwFlare, flareCount: function () { return flareCount; },
+    addFlare: addFlare, throwFlare: throwFlare, flareCount: function () { return flareCount; }, setFlareCount: function (n) { flareCount = Math.max(0, n | 0); },
     renderHQ: renderHQ, brief: brief, ending: ending, sealed: function () { return heartSealed; },
     finale: function () { return !!(shiftCfg.campaign && shiftCfg.campaign.finale); } };
 })();
@@ -10995,7 +11058,7 @@ var W1 = (function () {
     return save.career;
   }
   career();
-  if (save.difficulty !== "hardcore") save.difficulty = "standard";
+  if (["rookie","standard","nightmare"].indexOf(save.difficulty) < 0) save.difficulty = save.difficulty === "hardcore" ? "nightmare" : "standard";
   var hardcoreSolo = function () { return save.difficulty === "hardcore" && !mpActive(); };
 
   /* ---- day contract / forecast (deterministic by day, text-only) ---- */
@@ -11364,6 +11427,1274 @@ var W1 = (function () {
     if (v) v.textContent = VERSION + " · PROTOCOL 2";
   });
   return { contractFor: contractFor, career: career, version: VERSION };
+})();
+
+
+/* =====================================================================
+   WAVE 2 — THE REPLAYABILITY ENGINE (protocol 3)
+   Contracts with real effects, difficulty tiers, career XP/unlocks,
+   new gear (sensor / decoy / med-gel), proximity voice mesh,
+   anti-cheat-lite, perf overlay. Registries keyed by string ID so
+   Wave 3 can add contracts/gear/monsters/maps without a protocol
+   bump: unknown IDs are ignored, never fatal.
+   ===================================================================== */
+var W2 = (function () {
+  var VERSION = "WAVE 2 · BUILD 1.2.0 · PROTOCOL 3";
+  function $(id) { return document.getElementById(id); }
+  function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
+  function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
+
+  /* ---------- registries (extensible by string ID) ---------- */
+  var DIFFICULTY = {
+    rookie:    { name: "ROOKIE",    quota: 0.85, clock: 30,  speed: 0.92, damage: 0.8,  sense: 0.85, payout: 0.9,
+                 desc: "Quota −15%, +30s clock, monsters slower/softer. Payout ×0.90." },
+    standard:  { name: "STANDARD",  quota: 1,    clock: 0,   speed: 1,    damage: 1,    sense: 1,    payout: 1,
+                 desc: "The shift as written. Payout ×1.00." },
+    nightmare: { name: "NIGHTMARE", quota: 1.2,  clock: -30, speed: 1.07, damage: 1.3,  sense: 1.15, payout: 1.35,
+                 desc: "Quota +20%, −30s clock, faster keener monsters, +30% damage taken. Payout ×1.35." }
+  };
+  var CONTRACTS = {
+    blackout:      { name: "Blackout Shift", pay: 1.25, desc: "Mine lamps at 25%, torch drains 30% faster.",
+                     apply: function (c) { c.lampScale = 0.25; c.batteryDrainMult *= 1.3; } },
+    rich_veins:    { name: "Rich Veins", pay: 1.10, desc: "Loot worth +35%, quota +15%.",
+                     apply: function (c) { c.valueMult *= 1.35; c.quotaMult *= 1.15; } },
+    twin_auditors: { name: "Twin Auditors", pay: 1.35, desc: "A second Auditor works the shift. Watch both.",
+                     apply: function (c) { c.twinAuditor = true; } },
+    fragile_cargo: { name: "Fragile Cargo", pay: 1.20, desc: "Getting hit while carrying cracks the loot: −25% value.",
+                     apply: function (c) { c.fragile = true; } },
+    overtime_pay:  { name: "Overtime Pay", pay: 1.0, desc: "Speed bonus pays triple ($6/sec to spare).",
+                     apply: function (c) { c.bonusMult = 3; } },
+    thin_walls:    { name: "Thin Walls", pay: 1.25, desc: "Sound carries: monsters hear 60% farther.",
+                     apply: function (c) { c.hearMult *= 1.6; c.senseMult *= 1.15; } },
+    heavy_air:     { name: "Heavy Air", pay: 1.20, desc: "Stamina drains 60% faster sprinting.",
+                     apply: function (c) { c.staminaDrainMult *= 1.6; } },
+    flare_shortage:{ name: "Flare Shortage", pay: 1.15, desc: "One fewer flare this shift.",
+                     apply: function (c) { c.flareDelta -= 1; } },
+    artifact_bounty:{ name: "Artifact Bounty", pay: 1.0, desc: "+$150 bonus for every artifact banked.",
+                     apply: function (c) { c.bonusType = "artifact"; c.bonusAmount = 150; } },
+    rush_hour:     { name: "Rush Hour", pay: 1.40, desc: "Clock −20%, loot worth +10%.",
+                     apply: function (c) { c.clockMult *= 0.8; c.valueMult *= 1.1; } },
+    long_shift:    { name: "The Long Shift", pay: 1.25, desc: "+2:00 on the clock, quota +30%.",
+                     apply: function (c) { c.clockAdd += 120; c.quotaMult *= 1.3; } },
+    blood_money:   { name: "Blood Money", pay: 1.30, desc: "Damage taken +25%. The company pays for scars.",
+                     apply: function (c) { c.damageMult *= 1.25; } },
+    deep_survey:   { name: "Deep Survey", pay: 1.15, desc: "Loot +20%, monsters 8% faster.",
+                     apply: function (c) { c.valueMult *= 1.2; c.speedMult *= 1.08; } },
+    company_insurance:{ name: "Company Insurance", pay: 0.85, desc: "Damage taken −25%, quota −5%. Safer, poorer.",
+                     apply: function (c) { c.damageMult *= 0.75; c.quotaMult *= 0.95; } }
+  };
+  var GEAR = { sensor: { key: "R" }, decoy: { key: "Z" }, medgel: { key: "J" } };
+  var MONSTERS = { foreman: 1, auditor: 1, twin_auditor: 1, hush: 1, moth: 1 };
+  var MAPS = { quarry: { name: "The Quarry" } };
+  var XP_LEVELS = [0, 100, 250, 450, 700, 1000, 1400, 1900, 2500];
+  var UNLOCKS = [
+    { level: 2, text: "Motion Sensor + Med-Gel in store" },
+    { level: 3, text: "Decoy Noisemaker · title: Seal Runner" },
+    { level: 4, text: "Suit: Foreman Gold" },
+    { level: 5, text: "Title: Deep Diver" },
+    { level: 6, text: "Suit: Void Black" },
+    { level: 7, text: "Title: Foreman's Nightmare" },
+    { level: 8, text: "Suit: Pearl White" },
+    { level: 9, text: "Title: Company Legend" }
+  ];
+  var TITLES = { 3: "Seal Runner", 5: "Deep Diver", 7: "Foreman's Nightmare", 9: "Company Legend" };
+  var SUIT_UNLOCK = { gold: 4, void: 6, pearl: 8 };
+
+  function level() {
+    var xp = save.xp || 0, lv = 1;
+    for (var i = 0; i < XP_LEVELS.length; i++) if (xp >= XP_LEVELS[i]) lv = i + 1;
+    return lv;
+  }
+  function xpProgress() {
+    var lv = level(), xp = save.xp || 0;
+    if (lv >= XP_LEVELS.length) return { lv: lv, into: xp - XP_LEVELS[lv - 1], need: 0, pct: 100 };
+    var into = xp - XP_LEVELS[lv - 1], need = XP_LEVELS[lv] - XP_LEVELS[lv - 1];
+    return { lv: lv, into: into, need: need, pct: Math.min(100, into / need * 100) };
+  }
+  function validContracts(list) {
+    var out = [];
+    (list || []).forEach(function (id) {
+      if (CONTRACTS[id] && out.indexOf(id) < 0 && out.length < 3) out.push(id);
+    });
+    return out;
+  }
+  function selection() {
+    if (mpIsGuest()) return { contracts: validContracts(mp.hostContracts),
+      difficulty: DIFFICULTY[mp.hostDifficulty] ? mp.hostDifficulty : "standard" };
+    return { contracts: validContracts(save.contracts),
+      difficulty: DIFFICULTY[save.difficulty] ? save.difficulty : "standard" };
+  }
+  function payoutMultFor(sel) {
+    var m = DIFFICULTY[sel.difficulty].payout;
+    sel.contracts.forEach(function (id) { m *= CONTRACTS[id].pay; });
+    return Math.round(m * 100) / 100;
+  }
+
+  /* ---------- shift config: difficulty + contracts ---------- */
+  var baseShiftCfg = shiftConfigFor;
+  shiftConfigFor = function (day, crewSize) {
+    var cfg = baseShiftCfg(day, crewSize);
+    var sel = selection(), diff = DIFFICULTY[sel.difficulty];
+    cfg.difficulty = sel.difficulty;
+    cfg.contracts = sel.contracts.slice();
+    cfg.quotaMult = diff.quota; cfg.clockAdd = diff.clock; cfg.clockMult = 1;
+    cfg.speedMult = diff.speed; cfg.damageMult = diff.damage;
+    cfg.batteryDrainMult = 1; cfg.staminaDrainMult = 1; cfg.flareDelta = 0;
+    cfg.lampScale = 1; cfg.fragile = false; cfg.twinAuditor = false;
+    cfg.bonusMult = 1; cfg.bonusType = null; cfg.bonusAmount = 0;
+    cfg.senseMult *= diff.sense; cfg.hearMult *= diff.sense;
+    sel.contracts.forEach(function (id) { CONTRACTS[id].apply(cfg); });
+    cfg.quota = Math.max(50, Math.round(cfg.quota * cfg.quotaMult / 5) * 5);
+    cfg.shiftLen = Math.max(120, Math.round(cfg.shiftLen * cfg.clockMult) + cfg.clockAdd);
+    cfg.chaseSpeed = Math.min(6.6, cfg.chaseSpeed * cfg.speedMult);
+    cfg.patrolSpeed = cfg.patrolSpeed * cfg.speedMult;
+    cfg.payoutMult = payoutMultFor(sel);
+    return cfg;
+  };
+
+  /* ---------- local gear state ---------- */
+  var sensor = { on: false, charge: 100, pingAt: 0, beepAt: 0 };
+  var decoyCharges = 0, decoyCd = 0, decoys = [];
+  var xpCounted = false, shiftBankedTypes = {};
+  var twin = { active: false, pos: new THREE.Vector3(0, 0, 0), yaw: 0, stunTimer: 0,
+               windup: 0, cooldown: 0, path: [], repathAt: 0, group: null, net: null, observed: false };
+  safe(function () {
+    twin.group = auditor.group.clone(true);
+    twin.group.visible = false;
+    scene.add(twin.group);
+  });
+
+  var lampOrig = null;
+  function applyLampScale() {
+    safe(function () {
+      if (!lampOrig) lampOrig = alarmLights.map(function (e) { return e.intensity; });
+      var scale = (shiftCfg && shiftCfg.lampScale) || 1;
+      alarmLights.forEach(function (e, i) {
+        e.intensity = lampOrig[i] * scale;
+        e.light.intensity = e.intensity;
+      });
+      hemiLight.intensity = 0.55 * (0.35 + 0.65 * scale);
+      ambientLight.intensity = 0.5 * (0.35 + 0.65 * scale);
+    });
+  }
+
+  var baseApplyUpgrades = applyUpgrades;
+  applyUpgrades = function () {
+    baseApplyUpgrades();
+    BATTERY_DRAIN *= (shiftCfg && shiftCfg.batteryDrainMult) || 1;
+  };
+
+  var baseReset = resetGame;
+  resetGame = function (opts) {
+    baseReset(opts);
+    xpCounted = false; shiftBankedTypes = {};
+    sensor.on = false; sensor.charge = 100;
+    decoyCharges = save.upgrades.decoy ? save.upgrades.decoy + 1 : 0;
+    decoyCd = 0;
+    decoys.forEach(function (d) { scene.remove(d.group); }); decoys = [];
+    if (shiftCfg.flareDelta) X.setFlareCount(X.flareCount() + shiftCfg.flareDelta);
+    applyLampScale();
+    twin.active = !!shiftCfg.twinAuditor;
+    twin.stunTimer = 0; twin.windup = 0; twin.cooldown = 0; twin.path = [];
+    twin.pos.set(tileX(3), 0, tileZ(3));
+    if (twin.active && !auditor.active) { auditor.active = true; auditor.group.visible = true; }
+    if (twin.group) {
+      twin.group.visible = twin.active;
+      twin.group.position.copy(twin.pos);
+    }
+    refreshHUD();
+  };
+
+  /* ---------- damage scaling + fragile cargo ---------- */
+  function fragileCrack() {
+    if (!shiftCfg.fragile) return;
+    [carrying, backpackItem].forEach(function (item) {
+      if (item && !item._cracked) {
+        item._cracked = true;
+        item.value = Math.max(5, Math.round(item.value * 0.75));
+        toast("FRAGILE CARGO CRACKED — " + item.name.toUpperCase() + " NOW $" + item.value, 2600);
+      }
+    });
+    refreshHUD();
+  }
+  var baseDamagePlayer = damagePlayer;
+  damagePlayer = function (amount, fromX, fromZ, cause) {
+    var before = health;
+    baseDamagePlayer(Math.round(amount * ((shiftCfg && shiftCfg.damageMult) || 1)), fromX, fromZ, cause);
+    if (health < before) fragileCrack();
+  };
+  var baseDamageEntry = damageEntry;
+  damageEntry = function (entry, amount, fromX, fromZ, cause) {
+    if (entry && !entry.isLocal)
+      amount = Math.round(amount * ((shiftCfg && shiftCfg.damageMult) || 1));
+    baseDamageEntry(entry, amount, fromX, fromZ, cause);
+    if (entry && !entry.isLocal && shiftCfg.fragile) {
+      [entry.carryingId, entry.packId].forEach(function (id) {
+        var item = id !== null && id !== undefined ? lootItems[id] : null;
+        if (item && !item._cracked) { item._cracked = true; item.value = Math.max(5, Math.round(item.value * 0.75)); }
+      });
+    }
+  };
+
+  /* ---------- artifact bounty ---------- */
+  var baseBank = applyBank;
+  applyBank = function (items, whoName) {
+    var gained = baseBank(items, whoName);
+    safe(function () {
+      items.forEach(function (it) { shiftBankedTypes[it.type] = (shiftBankedTypes[it.type] || 0) + 1; });
+      if (shiftCfg.bonusType && !mpIsGuest()) {
+        var n = items.filter(function (it) { return it.type === shiftCfg.bonusType; }).length;
+        if (n > 0) {
+          var bonus = n * shiftCfg.bonusAmount;
+          bankedMoney += bonus;
+          toast("ARTIFACT BOUNTY +$" + bonus + " — $" + bankedMoney + " / $" + QUOTA, 3200);
+          if (!quotaMet && bankedMoney >= QUOTA) {
+            quotaMet = true;
+            padBeamMat.opacity = 0.055; padLightRef.intensity = 30;
+            toast("QUOTA MET — EVERYONE TO THE PAD, HOLD E TO EXTRACT!", 4200);
+          }
+          refreshHUD();
+        }
+      }
+    });
+    return gained;
+  };
+
+  /* ---------- career XP ---------- */
+  function awardXP(won) {
+    if (xpCounted) return 0;
+    xpCounted = true;
+    var before = level();
+    var xp = 40 + (won ? 80 : 0) + Math.min(80, Math.floor(bankedMoney / 10)) +
+      shiftCfg.day * 5 + (shiftCfg.contracts || []).length * 15;
+    xp = Math.round(xp * (shiftCfg.difficulty === "nightmare" ? 1.4 :
+                          shiftCfg.difficulty === "rookie" ? 0.8 : 1));
+    save.xp = (save.xp || 0) + xp;
+    persistSave();
+    var after = level();
+    if (after > before) {
+      var un = UNLOCKS.filter(function (u) { return u.level === after; })[0];
+      setTimeout(function () {
+        toast("CAREER LEVEL " + after + (un ? " — UNLOCKED: " + un.text.toUpperCase() : ""), 5200);
+        sfx("quota");
+      }, 900);
+    }
+    return xp;
+  }
+  function appendStats(won, xp) {
+    safe(function () {
+      var stats = $(won ? "win-stats" : "fail-stats");
+      if (!stats || stats.querySelector(".w2-stats")) return;
+      var sel = selection();
+      var line = document.createElement("div");
+      line.className = "w2-stats";
+      line.innerHTML = DIFFICULTY[shiftCfg.difficulty || "standard"].name +
+        ((shiftCfg.contracts || []).length
+          ? " · " + shiftCfg.contracts.map(function (id) { return CONTRACTS[id].name.toUpperCase(); }).join(" + ")
+          : " · NO CONTRACTS") +
+        "<br>PAYOUT ×" + (shiftCfg.payoutMult || 1).toFixed(2) +
+        " · CAREER +" + xp + " XP → LEVEL " + level();
+      stats.appendChild(line);
+    });
+  }
+  var baseFinish = finishShift;
+  finishShift = function (won, titleHtml, reason) {
+    var was = payoutApplied;
+    baseFinish(won, titleHtml, reason);
+    if (!was && payoutApplied && !mpActive()) appendStats(won, awardXP(won));
+  };
+  var baseApplyEnd = applyShiftEnd;
+  applyShiftEnd = function (won, titleHtml, reason, result) {
+    baseApplyEnd(won, titleHtml, reason, result);
+    appendStats(won, awardXP(won));
+  };
+
+  /* ---------- selection UI (HQ + lobby) ---------- */
+  function selectionHTML(editable) {
+    var sel = selection();
+    var html = '<div class="w2-diff-row">' + Object.keys(DIFFICULTY).map(function (id) {
+      var d = DIFFICULTY[id];
+      return '<button type="button" class="w2-diff' + (sel.difficulty === id ? " selected" : "") +
+        '" data-w2diff="' + id + '"' + (editable ? "" : " disabled") + ' title="' + esc(d.desc) + '">' +
+        d.name + " ×" + d.payout.toFixed(2) + "</button>";
+    }).join("") + "</div>" +
+      '<div class="w2-note">' + esc(DIFFICULTY[sel.difficulty].desc) +
+      (editable ? "" : " Host picks difficulty + contracts.") + "</div>" +
+      '<div class="w2-contracts">' + Object.keys(CONTRACTS).map(function (id) {
+        var c = CONTRACTS[id], on = sel.contracts.indexOf(id) >= 0;
+        return '<button type="button" class="w2-contract' + (on ? " selected" : "") +
+          '" data-w2contract="' + id + '"' + (editable ? "" : " disabled") + ' title="' + esc(c.desc) + '">' +
+          "<b>" + esc(c.name) + "</b> ×" + c.pay.toFixed(2) + "<span>" + esc(c.desc) + "</span></button>";
+      }).join("") + "</div>" +
+      '<div class="w2-payout">CONTRACTS ' + sel.contracts.length + "/3 · PAYOUT MULTIPLIER <b>×" +
+      payoutMultFor(sel).toFixed(2) + "</b></div>";
+    return html;
+  }
+  function wireSelection(root) {
+    root.querySelectorAll("[data-w2diff]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        save.difficulty = btn.getAttribute("data-w2diff");
+        persistSave(); sfx("click"); syncSelection();
+      });
+    });
+    root.querySelectorAll("[data-w2contract]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-w2contract");
+        var list = validContracts(save.contracts);
+        var i = list.indexOf(id);
+        if (i >= 0) list.splice(i, 1);
+        else if (list.length < 3) list.push(id);
+        else { toast("MAX 3 CONTRACTS — DROP ONE FIRST", 2200); return; }
+        save.contracts = list;
+        persistSave(); sfx("click"); syncSelection();
+      });
+    });
+  }
+  function syncSelection() {
+    if (!mpActive() && gameState !== "playing") resetGame();
+    if (mpIsHost()) mpBroadcast({ t: "crew", crew: crewSummary() });
+    if (gameState === "hq") renderHQ();
+    if (mpActive()) renderLobby();
+    refreshStartProgress();
+  }
+
+  var baseRenderHQ = renderHQ;
+  renderHQ = function () {
+    baseRenderHQ();
+    safe(function () {
+      var w1 = $("w1-hq");
+      if (w1) {
+        w1.querySelectorAll(".diff-row,.contract-card").forEach(function (n) { n.style.display = "none"; });
+        w1.querySelectorAll(".hq-note").forEach(function (n) {
+          if (/Hardcore/i.test(n.textContent)) n.style.display = "none";
+        });
+      }
+      var host = $("w2-hq");
+      if (!host) {
+        host = document.createElement("div"); host.id = "w2-hq";
+        var grid = $("store-grid");
+        grid.parentNode.insertBefore(host, grid);
+      }
+      var p = xpProgress();
+      var titles = Object.keys(TITLES).filter(function (lv) { return p.lv >= +lv; });
+      host.innerHTML =
+        '<div class="hq-section">— CAREER LEVEL ' + p.lv + " · " + (save.xp || 0) + " XP" +
+        (p.need ? " · " + p.into + "/" + p.need + " TO LEVEL " + (p.lv + 1) : " · MAX") + " —</div>" +
+        '<div class="w2-xp-track"><div class="w2-xp-bar" style="width:' + p.pct + '%"></div></div>' +
+        '<div class="w2-unlocks">' + UNLOCKS.map(function (u) {
+          return '<span class="' + (p.lv >= u.level ? "got" : "") + '">LV' + u.level + " " + esc(u.text) + "</span>";
+        }).join("") + "</div>" +
+        (titles.length ? '<div class="w2-titles">TITLE: ' + titles.map(function (lv) {
+          var t = TITLES[lv];
+          return '<button type="button" class="w2-title' + (save.title === t ? " selected" : "") +
+            '" data-w2title="' + esc(t) + '">' + esc(t) + "</button>";
+        }).join("") + '<button type="button" class="w2-title' + (!save.title ? " selected" : "") +
+          '" data-w2title="">NONE</button></div>' : "") +
+        '<div class="hq-section">— DIFFICULTY + CONTRACTS (PICK UP TO 3) —</div>' +
+        selectionHTML(!mpIsGuest());
+      wireSelection(host);
+      host.querySelectorAll("[data-w2title]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          save.title = btn.getAttribute("data-w2title");
+          persistSave(); sfx("click");
+          if (mpActive()) mpGearChanged();
+          renderHQ();
+        });
+      });
+      /* store unlock gating */
+      var cards = $("store-grid").children;
+      STORE.forEach(function (item, i) {
+        if (item.unlock && p.lv < item.unlock && cards[i]) {
+          var btn = cards[i].querySelector(".buy-btn");
+          if (btn) { btn.disabled = true; btn.textContent = "🔒 CAREER LEVEL " + item.unlock; }
+        }
+      });
+      /* suit unlock gating */
+      var suitBtns = $("suit-row").children, suitKeys = Object.keys(SUITS);
+      suitKeys.forEach(function (key, i) {
+        var need = SUIT_UNLOCK[key];
+        if (need && p.lv < need && suitBtns[i]) {
+          suitBtns[i].disabled = true;
+          suitBtns[i].textContent = "🔒 " + SUITS[key].name + " · LV" + need;
+        }
+      });
+      if (SUIT_UNLOCK[save.suit] && p.lv < SUIT_UNLOCK[save.suit]) save.suit = "amber";
+      var cfg = shiftConfigFor(save.day, mpActive() ? connectedCrew().length : 1);
+      $("hq-quota").textContent = "$" + cfg.quota;
+      $("hq-clock").textContent = fmtTime(cfg.shiftLen);
+      $("hq-brief").textContent = "Day " + save.day + ": bank $" + cfg.quota + " in " +
+        fmtTime(cfg.shiftLen) + " and extract. " + DIFFICULTY[cfg.difficulty].name +
+        (cfg.contracts.length ? " · " + cfg.contracts.map(function (id) { return CONTRACTS[id].name; }).join(" + ") : "") +
+        " · payout ×" + cfg.payoutMult.toFixed(2) + ". Flares: X · Sensor: R · Decoy: Z · Med-gel: J.";
+    });
+  };
+
+  var baseRenderLobby = renderLobby;
+  renderLobby = function () {
+    baseRenderLobby();
+    safe(function () {
+      var host = $("w2-lobby");
+      if (!host) {
+        host = document.createElement("div"); host.id = "w2-lobby";
+        var note = $("lobby-note");
+        note.parentNode.insertBefore(host, note);
+      }
+      host.innerHTML = '<div class="hq-section">— DIFFICULTY + CONTRACTS —</div>' +
+        selectionHTML(mpIsHost()) + voiceLobbyHTML();
+      wireSelection(host);
+      wireVoiceUI(host);
+      /* titles in crew rows */
+      var rows = $("lobby-crew").querySelectorAll(".crew-row");
+      connectedCrew().forEach(function (entry, i) {
+        if (entry.title && rows[i]) {
+          var nm = rows[i].querySelector(".crew-name");
+          if (nm && nm.textContent.indexOf(entry.title) < 0)
+            nm.textContent += " · " + entry.title;
+        }
+      });
+    });
+  };
+
+  var baseStartProgress = refreshStartProgress;
+  refreshStartProgress = function () {
+    baseStartProgress();
+    safe(function () {
+      var cfg = shiftConfigFor(save.day, 1);
+      el["start-progress"].textContent = "DAY " + save.day + " · BANK $" + save.bank +
+        " · QUOTA $" + cfg.quota + " IN " + fmtTime(cfg.shiftLen) + " · " +
+        DIFFICULTY[cfg.difficulty].name + " · PAYOUT ×" + cfg.payoutMult.toFixed(2) +
+        " · CAREER LV " + level();
+    });
+  };
+
+  /* intro card shows contracts + difficulty + payout */
+  var baseBegin = beginPlay;
+  beginPlay = function (mode) {
+    baseBegin(mode);
+    safe(function () {
+      var names = (shiftCfg.contracts || []).map(function (id) { return CONTRACTS[id].name.toUpperCase(); });
+      $("intro-contract").innerHTML = DIFFICULTY[shiftCfg.difficulty || "standard"].name +
+        (names.length ? " · " + names.join(" + ") : " · NO CONTRACTS") +
+        " · PAYOUT ×" + (shiftCfg.payoutMult || 1).toFixed(2);
+    });
+  };
+
+  /* ---------- gear: sensor / decoy / med-gel ---------- */
+  function monsterPoints() {
+    var pts = [{ name: "FOREMAN", x: monster.pos.x, z: monster.pos.z }];
+    if (auditor.active) pts.push({ name: "AUDITOR", x: auditor.pos.x, z: auditor.pos.z });
+    if (twin.active) pts.push({ name: "AUDITOR", x: twin.pos.x, z: twin.pos.z });
+    safe(function () {
+      X.beasts.forEach(function (b) {
+        if (b.active) pts.push({ name: b.name.toUpperCase(), x: b.pos.x, z: b.pos.z });
+      });
+    });
+    return pts;
+  }
+  function toggleSensor() {
+    if (!save.upgrades.sensor) { toast("NO MOTION SENSOR — CAREER LV 2, THEN $300 AT HQ", 2400); return; }
+    if (sensor.charge <= 0) { toast("SENSOR CELL DEAD — REFILLS NEXT SHIFT", 2200); sfx("click"); return; }
+    sensor.on = !sensor.on;
+    sfx("click");
+    toast(sensor.on ? "MOTION SENSOR ON — R TO MUTE IT" : "MOTION SENSOR OFF", 1600);
+    refreshHUD();
+  }
+  function throwTarget(dist) {
+    var fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    for (var d = dist; d > 1; d -= 0.5) {
+      var x = player.pos.x + fx * d, z = player.pos.z + fz * d;
+      if (!collides(x, z)) return { x: x, z: z };
+    }
+    return { x: player.pos.x, z: player.pos.z };
+  }
+  function spawnDecoyVisual(x, z) {
+    var g = new THREE.Group();
+    var body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.3, 10),
+      new THREE.MeshStandardMaterial({ color: 0xd8a820, emissive: 0x8a5a00, emissiveIntensity: 0.9, roughness: 0.4 }));
+    body.position.y = 0.16; g.add(body);
+    var glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffc26b,
+      transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.scale.set(1.1, 1.1, 1); glow.position.y = 0.35; g.add(glow);
+    g.position.set(x, 0, z);
+    scene.add(g);
+    return g;
+  }
+  function addDecoy(x, z, authoritative) {
+    decoys.push({ x: x, z: z, t: 6, pulseAt: 0, group: spawnDecoyVisual(x, z),
+                  authoritative: !!authoritative });
+    sfx("clang");
+  }
+  function throwDecoy() {
+    if (gameState !== "playing" || localPaused || localDead || localDowned) return;
+    if (!save.upgrades.decoy) { toast("NO DECOY — CAREER LV 3, THEN $300 AT HQ", 2400); return; }
+    if (decoyCd > 0) return;
+    if (decoyCharges <= 0) { toast("NO DECOYS LEFT THIS SHIFT", 2000); sfx("click"); return; }
+    var t = throwTarget(6.5);
+    decoyCharges--; decoyCd = 1.2;
+    if (mpIsGuest()) {
+      mpSendToHost({ t: "req", kind: "decoy", x: t.x, z: t.z });
+      addDecoy(t.x, t.z, false);
+    } else {
+      addDecoy(t.x, t.z, true);
+      if (mpIsHost()) mpBroadcast({ t: "event", kind: "decoy", x: t.x, z: t.z, fromId: mp.myId });
+    }
+    toast("DECOY OUT — " + decoyCharges + " LEFT. RUN THE OTHER WAY.", 2200);
+    refreshHUD();
+  }
+  function useMedgel() {
+    if (gameState !== "playing" || localPaused || localDead) return;
+    if ((save.upgrades.medgel | 0) <= 0) { toast("NO MED-GEL — CAREER LV 2, THEN $100 AT HQ", 2400); return; }
+    var downedNear = mpActive() && !localDowned ? nearestDownedTeammate(3.2) : null;
+    if (mpIsGuest()) {
+      mpSendToHost({ t: "req", kind: "medgel",
+                     targetId: downedNear ? downedNear.id : (localDowned ? mp.myId : null) });
+      return;
+    }
+    /* solo / host-local */
+    if (downedNear) {
+      save.upgrades.medgel--; persistSave();
+      reviveEntry(downedNear);
+      toast("MED-GEL REVIVE — " + downedNear.name.toUpperCase() + " IS UP NOW", 3000);
+    } else if (localDowned && mpIsHost()) {
+      save.upgrades.medgel--; persistSave();
+      localBleed = Math.min(BLEED_OUT_LEN, localBleed + 20);
+      if (mp.localEntry) mp.localEntry.bleed = localBleed;
+      toast("MED-GEL STABILIZED — +20s BLEED TIME. CRAWL!", 3000);
+    } else if (health < 100) {
+      save.upgrades.medgel--; persistSave();
+      health = Math.min(100, health + 25);
+      sfx("medkit");
+      toast("MED-GEL PATCHED — HEALTH " + Math.ceil(health), 2200);
+      refreshMeters();
+    } else { toast("HEALTH FULL — SAVE THE GEL", 1800); return; }
+    refreshHUD();
+  }
+
+  /* host-authoritative gear requests */
+  function hostRequest(entry, msg) {
+    if (msg.kind === "decoy") {
+      var x = Number(msg.x), z = Number(msg.z);
+      if (!isFinite(x) || !isFinite(z) ||
+          Math.hypot(x - entry.pos.x, z - entry.pos.z) > 9 || collides(x, z)) return;
+      if ((entry.decoyCharges | 0) <= 0) { hostReject(entry, "NO DECOYS LEFT"); return; }
+      if (entry.decoyCd > 0) return;
+      entry.decoyCharges--; entry.decoyCd = 1.2;
+      addDecoy(x, z, true);
+      mpBroadcast({ t: "event", kind: "decoy", x: x, z: z, fromId: entry.id });
+      toast(entry.name.toUpperCase() + " THREW A DECOY", 2000);
+    } else if (msg.kind === "medgel") {
+      if ((entry.medgel | 0) <= 0) { hostReject(entry, "NO MED-GEL IN STOCK"); return; }
+      var target = msg.targetId ? crewEntryById(msg.targetId) : null;
+      if (entry.downed && !entry.dead) {
+        entry.medgel--;
+        entry.bleed = Math.min(BLEED_OUT_LEN, entry.bleed + 20);
+        mpSendToEntry(entry, { t: "event", kind: "medgelUsed", bleed: entry.bleed });
+        mpSendToEntry(entry, { t: "event", kind: "toast",
+          msg: "MED-GEL STABILIZED — +20s BLEED TIME. CRAWL!", ms: 3000 });
+      } else if (target && target !== entry && target.downed && !target.dead &&
+          Math.hypot(target.pos.x - entry.pos.x, target.pos.z - entry.pos.z) <= 3.6) {
+        entry.medgel--;
+        mpSendToEntry(entry, { t: "event", kind: "medgelUsed" });
+        reviveEntry(target);
+        toast(entry.name.toUpperCase() + " MED-GEL REVIVED " + target.name.toUpperCase(), 3000);
+      } else if (!entry.downed && entry.hp < 100) {
+        entry.medgel--;
+        entry.hp = Math.min(100, entry.hp + 25);
+        mpSendToEntry(entry, { t: "event", kind: "medgelUsed" });
+        mpSendToEntry(entry, { t: "event", kind: "heal", hp: entry.hp,
+          msg: "MED-GEL PATCHED — HEALTH " + Math.ceil(entry.hp) });
+      } else {
+        hostReject(entry, "MED-GEL: NOTHING TO PATCH");
+      }
+    }
+  }
+  function guestEvent(msg) {
+    if (msg.kind === "decoy") {
+      if (msg.fromId !== mp.myId) addDecoy(msg.x, msg.z, false);
+    } else if (msg.kind === "medgelUsed") {
+      save.upgrades.medgel = Math.max(0, (save.upgrades.medgel | 0) - 1);
+      persistSave();
+      if (typeof msg.bleed === "number") localBleed = msg.bleed;
+      sfx("medkit"); refreshHUD();
+    }
+  }
+
+  /* gear HUD lines */
+  var baseRefreshHUD = refreshHUD;
+  refreshHUD = function () {
+    baseRefreshHUD();
+    safe(function () {
+      var gear = el["gear-hud"];
+      var extra = [];
+      if (save.upgrades.sensor)
+        extra.push("◉ SENSOR <b>" + (sensor.on ? Math.ceil(sensor.charge) + "%" : "OFF") + "</b> · R");
+      if (save.upgrades.decoy) extra.push("♪ DECOY <b>" + decoyCharges + "</b> · Z");
+      if ((save.upgrades.medgel | 0) > 0) extra.push("✚ MED-GEL <b>" + save.upgrades.medgel + "</b> · J");
+      if (voice.on) extra.push("🎙 VOICE <b>" + (voice.muted ? "MUTED" : voice.openMic ? "OPEN" : "B = TALK") + "</b>");
+      if (extra.length) {
+        gear.innerHTML += "<br>" + extra.join("<br>");
+        gear.classList.add("show");
+      }
+    });
+  };
+
+  /* keys: R sensor · Z decoy · J med-gel · B push-to-talk */
+  window.addEventListener("keydown", function (e) {
+    var tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || e.repeat) return;
+    if (gameState !== "playing" || localPaused) return;
+    if (e.code === "KeyR") toggleSensor();
+    else if (e.code === "KeyZ") throwDecoy();
+    else if (e.code === "KeyJ") useMedgel();
+    else if (e.code === "KeyB") { voice.ptt = true; voiceApply(); }
+  });
+  window.addEventListener("keyup", function (e) {
+    if (e.code === "KeyB") { voice.ptt = false; voiceApply(); }
+  });
+
+  /* ---------- twin Auditor simulation (host/solo) ---------- */
+  function observesPoint(entry, x, z) {
+    var dx = x - entry.pos.x, dz = z - entry.pos.z;
+    var dist = Math.hypot(dx, dz);
+    if (dist > 42) return false;
+    if (dist > 1.2 && !hasLOS(entry.pos.x, entry.pos.z, x, z)) return false;
+    var pitch = entry.pitch || 0, cosP = Math.cos(pitch);
+    var fx = -Math.sin(entry.yaw) * cosP, fz = -Math.cos(entry.yaw) * cosP;
+    var dot = dist > 0.01 ? (fx * dx / dist + fz * dz / dist) : 1;
+    return dot > 0.7071;
+  }
+  function twinTick(dt) {
+    if (!twin.active || !twin.group) return;
+    twin.group.visible = true;
+    if (mpIsGuest()) {
+      if (twin.net) {
+        var k = Math.min(1, dt * 9);
+        twin.pos.x += (twin.net[0] - twin.pos.x) * k;
+        twin.pos.z += (twin.net[1] - twin.pos.z) * k;
+        twin.yaw = angleLerp(twin.yaw, twin.net[2], Math.min(1, dt * 10));
+      }
+      twin.group.position.copy(twin.pos);
+      twin.group.rotation.y = twin.yaw;
+      return;
+    }
+    if (gameState !== "playing" || missionElapsed() < AUDITOR_GRACE) {
+      twin.group.position.copy(twin.pos); return;
+    }
+    twin.stunTimer = Math.max(0, twin.stunTimer - dt);
+    twin.cooldown = Math.max(0, twin.cooldown - dt);
+    var crew = livingCrew();
+    if (!crew.length || twin.stunTimer > 0) { twin.group.position.copy(twin.pos); return; }
+    twin.observed = crew.some(function (e) { return observesPoint(e, twin.pos.x, twin.pos.z); });
+    var target = null, bestD = Infinity;
+    crew.forEach(function (e) {
+      if (inSpawnSafeZone(e.pos.x, e.pos.z)) return;
+      var d = Math.hypot(e.pos.x - twin.pos.x, e.pos.z - twin.pos.z);
+      if (d < bestD) { bestD = d; target = e; }
+    });
+    if (!target) { twin.group.position.copy(twin.pos); return; }
+    twin.yaw = Math.atan2(-(target.pos.x - twin.pos.x), -(target.pos.z - twin.pos.z));
+    if (!twin.observed) {
+      if (bestD < 1.7 && twin.cooldown <= 0) {
+        twin.windup += dt;
+        if (twin.windup >= 0.35) {
+          twin.windup = 0; twin.cooldown = 6;
+          damageEntry(target, 26, twin.pos.x, twin.pos.z, "auditor");
+          /* retreat: reposition far, like the first Auditor */
+          var spot = pickAuditorPoint(16, 30);
+          if (spot) { twin.pos.set(spot.x, 0, spot.z); twin.path = []; }
+        }
+      } else {
+        twin.windup = 0;
+        var speed = bestD > 18 ? 6.2 : bestD < 6 ? 2.8 : 4.6;
+        speed *= (shiftCfg.speedMult || 1);
+        twin.repathAt -= dt;
+        if (twin.repathAt <= 0 || !twin.path.length) {
+          twin.repathAt = 1.1;
+          twin.path = findPath(twin.pos.x, twin.pos.z, target.pos.x, target.pos.z) || [];
+        }
+        var goal = twin.path.length ? twin.path[0] : target.pos;
+        var dx = goal.x - twin.pos.x, dz = goal.z - twin.pos.z;
+        var d = Math.hypot(dx, dz);
+        if (d < 0.35 && twin.path.length) twin.path.shift();
+        else if (d > 0.01) {
+          var nx = twin.pos.x + dx / d * speed * dt;
+          var nz = twin.pos.z + dz / d * speed * dt;
+          if (!collides(nx, twin.pos.z)) twin.pos.x = nx;
+          if (!collides(twin.pos.x, nz)) twin.pos.z = nz;
+        }
+      }
+    }
+    twin.group.position.copy(twin.pos);
+    twin.group.rotation.y = twin.yaw;
+  }
+  /* stun can hit the twin (solo/host-local path) */
+  var baseStun = useStunDevice;
+  useStunDevice = function () {
+    if (twin.active && !mpIsGuest() && save.upgrades.stun && stunCharges > 0 && stunCooldown <= 0 &&
+        gameState === "playing" && !localDowned) {
+      var dx = twin.pos.x - player.pos.x, dz = twin.pos.z - player.pos.z;
+      var dist = Math.hypot(dx, dz);
+      var fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+      var dot = dist > 0.01 ? (fx * dx / dist + fz * dz / dist) : 1;
+      var dAud = auditor.active ? Math.hypot(auditor.pos.x - player.pos.x, auditor.pos.z - player.pos.z) : 99;
+      var dFor = Math.hypot(monster.pos.x - player.pos.x, monster.pos.z - player.pos.z);
+      if (dist <= 7.5 && dot >= 0.35 && dist <= dAud && dist <= dFor &&
+          hasLOS(player.pos.x, player.pos.z, twin.pos.x, twin.pos.z)) {
+        stunCharges--; stunCooldown = 6; twin.stunTimer = 4; twin.windup = 0;
+        showStunArc(player.pos.x + fx * 0.5, player.eyeH - 0.15, player.pos.z + fz * 0.5,
+                    twin.pos.x, 2.0, twin.pos.z);
+        sfx("zap");
+        toast("⚡ TWIN AUDITOR STUNNED — 4 SECONDS. MOVE!", 3000);
+        if (mpIsHost()) mpBroadcast({ t: "event", kind: "zap", fromId: mp.myId,
+          sx: player.pos.x, sy: 1.47, sz: player.pos.z,
+          tx: twin.pos.x, ty: 2.0, tz: twin.pos.z, monster: "AUDITOR" });
+        refreshHUD();
+        return;
+      }
+    }
+    baseStun();
+  };
+
+  /* ---------- MP sync: selection + gear + peerId in crew summary ---------- */
+  var baseCrewSummary = crewSummary;
+  crewSummary = function () {
+    var list = baseCrewSummary();
+    list.forEach(function (rec) {
+      var e = crewEntryById(rec.id);
+      if (!e) return;
+      rec.peerId = e.isLocal ? (mp.peer && mp.peer.id) || mpPeerIdForCode(mp.code || "") : e.peerId;
+      rec.title = e.isLocal ? (save.title || "") : (e.title || "");
+      rec.sensor = !!e.hasSensor; rec.decoy = e.decoyLevel; rec.medgel = e.medgel;
+      if (e.isHost) {
+        rec.w2 = { contracts: validContracts(save.contracts), difficulty: save.difficulty };
+      }
+    });
+    return list;
+  };
+  var baseGuestCrew = guestApplyCrewSummary;
+  guestApplyCrewSummary = function (summary) {
+    baseGuestCrew(summary);
+    safe(function () {
+      (summary || []).forEach(function (rec) {
+        var e = crewEntryById(rec.id);
+        if (e) {
+          e.peerId = rec.peerId || e.peerId;
+          e.title = rec.title || "";
+          e.hasSensor = !!rec.sensor; e.decoyLevel = rec.decoy | 0;
+          if (mp.state !== "shift") e.medgel = rec.medgel | 0;
+        }
+        if (rec.w2) {
+          mp.hostContracts = validContracts(rec.w2.contracts);
+          mp.hostDifficulty = DIFFICULTY[rec.w2.difficulty] ? rec.w2.difficulty : "standard";
+        }
+      });
+      voiceSyncPeers();
+      if (gameState === "lobby" || mp.state === "lobby") renderLobby();
+    });
+  };
+  /* gear changes carry new gear + title */
+  var baseGearChanged = mpGearChanged;
+  mpGearChanged = function () {
+    safe(function () {
+      if (mp.localEntry) {
+        mp.localEntry.hasSensor = !!save.upgrades.sensor;
+        mp.localEntry.decoyLevel = save.upgrades.decoy;
+        mp.localEntry.medgel = save.upgrades.medgel;
+        mp.localEntry.title = save.title || "";
+        mp.localEntry.medkitStock = save.medkits;
+        mp.localEntry.flareCharges = save.upgrades.flares ? 5 : 2;
+      }
+    });
+    baseGearChanged();
+    if (mpIsGuest()) mpSendToHost({ t: "w2", kind: "gear2", gear: mpMyGear() });
+  };
+  function hostMessage(entry, msg) {
+    if (msg.kind === "gear2" && msg.gear) {
+      entry.hasSensor = !!msg.gear.sensor;
+      entry.decoyLevel = Math.max(0, Math.min(2, msg.gear.decoy | 0));
+      if (mp.state !== "shift") {
+        entry.decoyCharges = entry.decoyLevel ? entry.decoyLevel + 1 : 0;
+        entry.medgel = Math.max(0, Math.min(3, msg.gear.medgel | 0));
+        entry.medkitStock = Math.max(0, Math.min(3, msg.gear.medkits | 0));
+        entry.flareCharges = msg.gear.flares ? 5 : 2;
+      }
+      entry.title = String(msg.gear.title || "").slice(0, 32);
+      mpBroadcast({ t: "crew", crew: crewSummary() });
+      renderLobby();
+    }
+  }
+  function guestMessage(msg) { /* reserved: Wave 3 messages land here */ }
+
+  /* twin state rides the snapshot (protocol 3 field) */
+  var baseSnapshot = hostBuildSnapshot;
+  hostBuildSnapshot = function () {
+    var snap = baseSnapshot();
+    snap.w2 = { decoys: decoys.map(function (d) {
+        return [+d.x.toFixed(2), +d.z.toFixed(2), +d.t.toFixed(1)]; }),
+      twin: twin.active
+      ? [+twin.pos.x.toFixed(2), +twin.pos.z.toFixed(2), +twin.yaw.toFixed(2), +twin.stunTimer.toFixed(2)]
+      : null };
+    return snap;
+  };
+  var baseApplySnap = guestApplySnapshot;
+  guestApplySnapshot = function (snap) {
+    baseApplySnap(snap);
+    safe(function () {
+      if (snap.w2 && snap.w2.twin) {
+        twin.active = true; twin.net = snap.w2.twin; twin.stunTimer = snap.w2.twin[3] || 0;
+        if (twin.group) twin.group.visible = true;
+      } else if (snap.w2) {
+        twin.active = false; twin.net = null;
+        if (twin.group) twin.group.visible = false;
+      }
+      if (snap.w2 && snap.w2.decoys && snap.w2.decoys.length > decoys.length) {
+        snap.w2.decoys.slice(decoys.length).forEach(function (r) {
+          decoys.push({ x: r[0], z: r[1], t: r[2], pulseAt: 0,
+                        group: spawnDecoyVisual(r[0], r[1]), authoritative: false });
+        });
+      }
+    });
+  };
+  /* host resets gear charges for the crew */
+  var baseHostStart = hostStartShift;
+  hostStartShift = function () {
+    baseHostStart();
+    safe(function () {
+      connectedCrew().forEach(function (e) {
+        e.decoyCharges = e.decoyLevel ? e.decoyLevel + 1 : (e.isLocal && save.upgrades.decoy ? save.upgrades.decoy + 1 : 0);
+        e.decoyCd = 0;
+        if (!e.isLocal) {
+          e.flareCharges = Math.max(0, (e.flareCharges | 0)) || 2;
+        }
+      });
+    });
+  };
+
+  /* ---------- anti-cheat-lite: rate limits + impossible claims ---------- */
+  var baseHostGuestMsg = hostHandleGuestMessage;
+  hostHandleGuestMessage = function (entry, msg) {
+    var now = performance.now();
+    if (msg.t === "chat") {
+      if (now - (entry._chatAt || 0) < 400) return;
+      entry._chatAt = now;
+    } else if (msg.t === "ping") {
+      if (now - (entry._pingAt || 0) < 700) return;
+      entry._pingAt = now;
+    } else if (msg.t === "req") {
+      if (now - (entry._reqAt || 0) < 90) return;
+      entry._reqAt = now;
+      /* economy claims are never trusted: loot/medkit/flare/stun/
+         decoy/med-gel all validate against host-side charges */
+    } else if (msg.t === "state") {
+      var dx = Number(msg.x) - entry.pos.x, dz = Number(msg.z) - entry.pos.z;
+      if (isFinite(dx) && isFinite(dz) && Math.hypot(dx, dz) > 14) {
+        entry._teleports = (entry._teleports || 0) + 1;
+        if (entry._teleports === 3)
+          hostReject(entry, "MOVEMENT FLAGGED — HOST CLAMPS IMPOSSIBLE SPEEDS");
+      }
+    }
+    baseHostGuestMsg(entry, msg);
+  };
+
+  /* ---------- proximity voice (PeerJS media mesh) ----------
+     Guests already have broker peer IDs; the host relays them in the
+     crew summary (protocol 3). Each pair connects once (smaller
+     peerId calls). Mic is opt-in; denial/no-support degrades to
+     text chat with a plain message, never a crash. Distance gain +
+     stereo pan from crew positions. NAT/mic are untestable in the
+     build VM — first real crew join is the true test. */
+  var voice = { on: false, stream: null, muted: false, openMic: false, ptt: false,
+                calls: {}, nodes: {}, speaking: false, analyser: null, status: "off" };
+  function voiceLobbyHTML() {
+    if (!mpActive()) return "";
+    var label = !voice.on ? "🎙 ENABLE VOICE (MIC)"
+      : voice.muted ? "🎙 VOICE MUTED — CLICK TO UNMUTE" : "🎙 VOICE ON — CLICK TO MUTE";
+    return '<div class="w2-voice"><button type="button" class="mp-btn secondary" id="w2-voice-btn">' +
+      label + '</button>' +
+      '<button type="button" class="mp-btn secondary" id="w2-voice-mode">' +
+      (voice.openMic ? "OPEN MIC" : "PUSH-TO-TALK (B)") + "</button>" +
+      '<span class="w2-note" id="w2-voice-status">' + esc(voice.status === "off"
+        ? "Proximity voice: nearer miners are louder. Text chat (T) always works."
+        : voice.status) + "</span></div>";
+  }
+  function wireVoiceUI(root) {
+    var btn = root.querySelector("#w2-voice-btn");
+    if (btn) btn.addEventListener("click", function () {
+      if (!voice.on) voiceEnable();
+      else { voice.muted = !voice.muted; voiceApply(); renderLobby(); refreshHUD(); }
+    });
+    var mode = root.querySelector("#w2-voice-mode");
+    if (mode) mode.addEventListener("click", function () {
+      voice.openMic = !voice.openMic; voiceApply(); renderLobby(); refreshHUD();
+    });
+  }
+  function voiceApply() {
+    if (!voice.stream) return;
+    var live = voice.on && !voice.muted && (voice.openMic || voice.ptt);
+    voice.stream.getAudioTracks().forEach(function (t) { t.enabled = live; });
+  }
+  function voiceEnable() {
+    ensureAudio();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      voice.status = "Voice unavailable in this browser — text chat (T) still works.";
+      toast("VOICE UNAVAILABLE HERE — TEXT CHAT (T) STILL WORKS", 3600);
+      renderLobby(); return;
+    }
+    if (mp.transport === "loopback") {
+      voice.status = "Voice needs a real room (not loopback test mode).";
+      toast("VOICE NEEDS A REAL ROOM — TEXT CHAT STILL WORKS", 3200);
+      renderLobby(); return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      .then(function (stream) {
+        voice.stream = stream; voice.on = true; voice.muted = false;
+        voice.status = "Voice on. " + (voice.openMic ? "Open mic." : "Hold B to talk.");
+        safe(function () {
+          var src = audioCtx.createMediaStreamSource(stream);
+          voice.analyser = audioCtx.createAnalyser();
+          voice.analyser.fftSize = 512;
+          src.connect(voice.analyser);
+        });
+        voiceApply();
+        voiceAttachPeer();
+        voiceSyncPeers();
+        renderLobby(); refreshHUD();
+        toast("🎙 VOICE ON — " + (voice.openMic ? "OPEN MIC" : "HOLD B TO TALK"), 3200);
+      })
+      .catch(function () {
+        voice.on = false;
+        voice.status = "Mic blocked or denied — text chat (T) still works.";
+        toast("MIC BLOCKED — TEXT CHAT (T) STILL WORKS", 3600);
+        renderLobby();
+      });
+  }
+  function voiceAttachPeer() {
+    if (!mp.peer || mp.peer._w2voice) return;
+    mp.peer._w2voice = true;
+    mp.peer.on("call", function (call) {
+      safe(function () {
+        var md = call.metadata || {};
+        var entry = md.fromId ? crewEntryById(md.fromId) : null;
+        var ok = voice.on && voice.stream && md.dsVoice === 1 && md.code === mp.code &&
+          entry && !entry.isLocal && entry.peerId && call.peer === entry.peerId;
+        if (!ok) { try { call.close(); } catch (e) {} return; }
+        call.answer(voice.stream);
+        voiceWireCall(call, md.fromId);
+      });
+    });
+  }
+  function voiceWireCall(call, entryId) {
+    if (!call) return;
+    var key = entryId || call.peer;
+    if (voice.calls[key]) { try { call.close(); } catch (e) {} return; }
+    voice.calls[key] = call;
+    call.on("stream", function (remote) {
+      safe(function () {
+        ensureAudio();
+        var src = audioCtx.createMediaStreamSource(remote);
+        var gain = audioCtx.createGain(); gain.gain.value = 0;
+        var pan = audioCtx.createStereoPanner ? audioCtx.createStereoPanner() : null;
+        var analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
+        src.connect(analyser);
+        if (pan) { src.connect(gain); gain.connect(pan); pan.connect(masterGain || audioCtx.destination); }
+        else { src.connect(gain); gain.connect(masterGain || audioCtx.destination); }
+        voice.nodes[key] = { gain: gain, pan: pan, analyser: analyser, entryId: entryId };
+        /* some browsers need a media element to pull the stream */
+        var elx = document.createElement("audio");
+        elx.srcObject = remote; elx.muted = true; elx.autoplay = true;
+        elx.style.display = "none"; document.body.appendChild(elx);
+        voice.nodes[key].el = elx;
+      });
+    });
+    call.on("close", function () { voiceDropCall(key); });
+    call.on("error", function () { voiceDropCall(key); });
+  }
+  function voiceDropCall(key) {
+    delete voice.calls[key];
+    var n = voice.nodes[key];
+    if (n) {
+      safe(function () { if (n.el) n.el.remove(); n.gain.disconnect(); });
+      delete voice.nodes[key];
+    }
+  }
+  function voiceSyncPeers() {
+    if (!voice.on || !mp.peer || !mp.peer.id) return;
+    voiceAttachPeer();
+    var myPeer = mp.peer.id;
+    connectedCrew().forEach(function (entry) {
+      if (entry.isLocal || !entry.peerId || entry.peerId === myPeer) return;
+      if (voice.calls[entry.id]) return;
+      /* deterministic caller: smaller peerId dials, other answers */
+      if (myPeer < entry.peerId) {
+        safe(function () {
+          var call = mp.peer.call(entry.peerId, voice.stream,
+            { metadata: { dsVoice: 1, code: mp.code, fromId: mp.myId } });
+          voiceWireCall(call, entry.id);
+        });
+      }
+    });
+    /* drop calls to miners who left */
+    Object.keys(voice.calls).forEach(function (key) {
+      if (!crewEntryById(key)) {
+        safe(function () { voice.calls[key].close(); });
+        voiceDropCall(key);
+      }
+    });
+  }
+  function voiceTick() {
+    if (!voice.on) return;
+    voiceSyncPeers();
+    /* local speaking */
+    if (voice.analyser && voice.stream) {
+      var data = new Uint8Array(voice.analyser.frequencyBinCount);
+      voice.analyser.getByteTimeDomainData(data);
+      var sum = 0;
+      for (var i = 0; i < data.length; i++) { var v = (data[i] - 128) / 128; sum += v * v; }
+      var rms = Math.sqrt(sum / data.length);
+      var live = !voice.muted && (voice.openMic || voice.ptt);
+      voice.speaking = live && rms > 0.04;
+    }
+    Object.keys(voice.nodes).forEach(function (key) {
+      var n = voice.nodes[key];
+      var entry = crewEntryById(n.entryId || key);
+      if (!entry) { n.gain.gain.value = 0; return; }
+      var dx = entry.pos.x - player.pos.x, dz = entry.pos.z - player.pos.z;
+      var dist = Math.hypot(dx, dz);
+      var g = Math.max(0, 1 - dist / 26);
+      n.gain.gain.value = g * g * 1.4;
+      if (n.pan && dist > 0.5) {
+        var rel = Math.atan2(dx, dz) - player.yaw;
+        n.pan.pan.value = Math.max(-0.85, Math.min(0.85, Math.sin(rel)));
+      }
+      if (n.analyser) {
+        var d2 = new Uint8Array(n.analyser.frequencyBinCount);
+        n.analyser.getByteTimeDomainData(d2);
+        var s2 = 0;
+        for (var j = 0; j < d2.length; j++) { var w = (d2[j] - 128) / 128; s2 += w * w; }
+        entry.speaking = Math.sqrt(s2 / d2.length) > 0.04 && dist < 26;
+      }
+    });
+    if (mp.localEntry) mp.localEntry.speaking = voice.speaking;
+  }
+  /* speaking dots in crew HUD */
+  var baseCrewHUD = refreshCrewHUD;
+  refreshCrewHUD = function (force) {
+    baseCrewHUD(force);
+    safe(function () {
+      if (!voice.on) return;
+      var rows = $("crew-hud").querySelectorAll(".crew-hud-row");
+      connectedCrew().forEach(function (entry, i) {
+        if (entry.speaking && rows[i]) {
+          var nm = rows[i].querySelector(".nm");
+          if (nm && nm.textContent.indexOf("🎙") < 0) nm.textContent = "🎙 " + nm.textContent;
+        }
+      });
+    });
+  };
+  var baseLeave = leaveRoom;
+  leaveRoom = function (fromPause) {
+    safe(function () {
+      Object.keys(voice.calls).forEach(function (k) {
+        try { voice.calls[k].close(); } catch (e) {}
+        voiceDropCall(k);
+      });
+    });
+    baseLeave(fromPause);
+  };
+
+  /* ---------- sensor + decoy tick ---------- */
+  function sensorTick(dt, now) {
+    var hud = $("w2-sensor");
+    if (!sensor.on || gameState !== "playing") {
+      if (hud) hud.classList.remove("show");
+      return;
+    }
+    sensor.charge = Math.max(0, sensor.charge - dt * (100 / 180));
+    if (sensor.charge <= 0) {
+      sensor.on = false;
+      toast("SENSOR CELL DEAD — REFILLS NEXT SHIFT", 2400);
+      refreshHUD(); return;
+    }
+    if (!hud) {
+      hud = document.createElement("div"); hud.id = "w2-sensor";
+      hud.className = "hud-plate";
+      document.body.appendChild(hud);
+    }
+    var pts = monsterPoints(), best = null, bestD = Infinity;
+    pts.forEach(function (p) {
+      var d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z);
+      if (d < bestD) { bestD = d; best = p; }
+    });
+    if (best && now >= sensor.pingAt) {
+      sensor.pingAt = now + Math.max(350, Math.min(1600, bestD * 55));
+      if (audioCtx && !muted) blip(bestD < 8 ? 1560 : 1040, 0.07, "sine", 0.05);
+    }
+    if (best) {
+      var bearing = Math.atan2(best.x - player.pos.x, best.z - player.pos.z) - player.yaw;
+      var arrows = ["⬆", "⬈", "➡", "⬊", "⬇", "⬋", "⬅", "⬉"];
+      var idx = ((Math.round(bearing / (Math.PI / 4)) % 8) + 8) % 8;
+      var band = bestD < 6 ? "CLOSE" : bestD < 14 ? "NEAR" : bestD < 26 ? "FAR" : "DISTANT";
+      hud.innerHTML = "◉ MOTION " + arrows[idx] + " <b>" + band + "</b> · " +
+        Math.round(bestD) + "m · cell " + Math.ceil(sensor.charge) + "%";
+      hud.classList.toggle("close", bestD < 8);
+    } else {
+      hud.innerHTML = "◉ MOTION — NOTHING MOVING";
+      hud.classList.remove("close");
+    }
+    hud.classList.add("show");
+  }
+  function decoyTick(dt, now) {
+    decoyCd = Math.max(0, decoyCd - dt);
+    for (var i = decoys.length - 1; i >= 0; i--) {
+      var d = decoys[i];
+      d.t -= dt;
+      d.group.rotation.y += dt * 7;
+      d.group.position.y = Math.abs(Math.sin(now * 0.02)) * 0.05;
+      if (d.t <= 0) { scene.remove(d.group); decoys.splice(i, 1); continue; }
+      if (now >= d.pulseAt) {
+        d.pulseAt = now + 800;
+        if (audioCtx && !muted) {
+          var dist = Math.hypot(d.x - player.pos.x, d.z - player.pos.z);
+          if (dist < 30) blip(880 + Math.random() * 440, 0.12, "square", 0.05 * (1 - dist / 30));
+        }
+        if (d.authoritative && gameState === "playing") {
+          monsterHearNoise(d.x, d.z, 26);
+          safe(function () { X.hear(d.x, d.z, 26); });
+        }
+      }
+    }
+    connectedCrew().forEach(function (e) { e.decoyCd = Math.max(0, (e.decoyCd || 0) - dt); });
+  }
+
+  /* ---------- perf overlay ---------- */
+  var perf = { frames: 0, acc: 0, worst: 0, last: performance.now(), fps: 0, ms: 0 };
+  function perfLoop(now) {
+    requestAnimationFrame(perfLoop);
+    var dt = now - perf.last; perf.last = now;
+    if (dt > 250) return;
+    perf.frames++; perf.acc += dt; perf.worst = Math.max(perf.worst, dt);
+    if (perf.acc >= 500) {
+      perf.fps = Math.round(perf.frames * 1000 / perf.acc);
+      perf.ms = perf.acc / perf.frames;
+      perf.frames = 0; perf.acc = 0;
+      var hud = $("w2-perf");
+      if (hud && settings.showPerf) {
+        hud.textContent = perf.fps + " FPS · " + perf.ms.toFixed(1) + "ms · worst " +
+          Math.round(perf.worst) + "ms · " + (typeof GFX !== "undefined" ? GFX.quality().toUpperCase() : "");
+      }
+      perf.worst = 0;
+    }
+  }
+  requestAnimationFrame(perfLoop);
+  safe(function () {
+    var hud = document.createElement("div");
+    hud.id = "w2-perf";
+    document.body.appendChild(hud);
+    /* settings row */
+    var panel = $("pause-settings");
+    if (panel) {
+      var row = document.createElement("div");
+      row.className = "setting-row";
+      row.innerHTML = '<label>Perf overlay</label><button type="button" class="setting-toggle" id="set-perf">OFF</button>';
+      panel.appendChild(row);
+      row.querySelector("#set-perf").addEventListener("click", function () {
+        settings.showPerf = !settings.showPerf;
+        persistSettings(); syncSettingsUI();
+      });
+    }
+  });
+  var baseSyncSettings = syncSettingsUI;
+  syncSettingsUI = function () {
+    baseSyncSettings();
+    safe(function () {
+      var btn = $("set-perf");
+      if (btn) {
+        btn.textContent = settings.showPerf ? "ON" : "OFF";
+        btn.classList.toggle("on", settings.showPerf);
+      }
+      var hud = $("w2-perf");
+      if (hud) hud.style.display = settings.showPerf ? "block" : "none";
+    });
+  };
+
+  /* ---------- CSS ---------- */
+  safe(function () {
+    var style = document.createElement("style");
+    style.textContent =
+      ".w2-diff-row{display:flex;gap:8px;justify-content:center;margin:8px 0;flex-wrap:wrap}" +
+      ".w2-diff{padding:9px 16px;background:rgba(20,16,10,.8);color:#d8cdb4;border:1px solid rgba(255,181,46,.35);cursor:pointer;font-weight:700;letter-spacing:.08em}" +
+      ".w2-diff.selected{background:#ffb52e;color:#1c1200}" +
+      ".w2-diff:disabled{opacity:.75;cursor:default}" +
+      ".w2-note{font-size:12.5px;color:#a99c83;text-align:center;margin:4px 0 8px}" +
+      ".w2-contracts{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:7px;margin:8px 0}" +
+      ".w2-contract{text-align:left;padding:9px 11px;background:rgba(20,16,10,.75);color:#e8dcc0;border:1px solid rgba(255,181,46,.25);cursor:pointer}" +
+      ".w2-contract b{display:block;font-size:13.5px}" +
+      ".w2-contract span{display:block;font-size:11.5px;color:#b8a888;margin-top:2px;line-height:1.35}" +
+      ".w2-contract.selected{border-color:#ffb52e;background:rgba(90,60,10,.55);box-shadow:0 0 0 1px #ffb52e inset}" +
+      ".w2-contract:disabled{opacity:.8;cursor:default}" +
+      ".w2-payout{text-align:center;font-family:ui-monospace,Consolas,monospace;letter-spacing:.14em;color:#ffb52e;margin:6px 0 12px}" +
+      ".w2-xp-track{height:9px;background:rgba(255,255,255,.08);margin:6px 0;border:1px solid rgba(255,181,46,.3)}" +
+      ".w2-xp-bar{height:100%;background:linear-gradient(90deg,#ffb52e,#57f2d8)}" +
+      ".w2-unlocks{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin:6px 0}" +
+      ".w2-unlocks span{font-size:11px;padding:3px 8px;border:1px solid rgba(255,255,255,.14);color:#8a7c62}" +
+      ".w2-unlocks span.got{color:#57f2d8;border-color:rgba(87,242,216,.5)}" +
+      ".w2-titles{text-align:center;margin:8px 0;color:#a99c83;font-size:12px;letter-spacing:.14em}" +
+      ".w2-title{margin:2px;padding:6px 12px;background:rgba(20,16,10,.8);color:#d8cdb4;border:1px solid rgba(255,181,46,.35);cursor:pointer}" +
+      ".w2-title.selected{background:#ffb52e;color:#1c1200}" +
+      ".w2-voice{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;margin:10px 0}" +
+      "#w2-sensor{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:30;display:none;" +
+      "font-family:ui-monospace,Consolas,monospace;letter-spacing:.12em;color:#9fe8ff}" +
+      "#w2-sensor.show{display:block}" +
+      "#w2-sensor.close{color:#ff8a5c}" +
+      "#w2-perf{position:fixed;top:8px;right:10px;z-index:60;display:none;font-family:ui-monospace,Consolas,monospace;" +
+      "font-size:12px;color:#57f2d8;background:rgba(0,0,0,.55);padding:4px 9px;border:1px solid rgba(87,242,216,.35)}" +
+      ".w2-stats{margin-top:8px;color:#ffb52e}";
+    document.head.appendChild(style);
+  });
+
+  /* ---------- master tick ---------- */
+  var lastTick = performance.now(), voiceAt = 0;
+  setInterval(function () {
+    var now = performance.now();
+    var dt = Math.min(0.1, (now - lastTick) / 1000);
+    lastTick = now;
+    safe(function () {
+      if (gameState === "playing" && !localPaused) {
+        twinTick(dt);
+        decoyTick(dt, now);
+        sensorTick(dt, now);
+      } else if (mpIsGuest() && mp.state === "shift") {
+        twinTick(dt);
+      }
+      if (now >= voiceAt) { voiceAt = now + 400; voiceTick(); }
+    });
+  }, 50);
+
+  /* warm shaders during menu idle to cut first-drop hitch */
+  safe(function () {
+    setTimeout(function () {
+      if (!softwareGL && renderer && renderer.compile) {
+        try { renderer.compile(scene, camera); } catch (e) {}
+      }
+    }, 2500);
+  });
+
+  safe(function () {
+    var v = $("version-tag");
+    if (v) v.textContent = VERSION;
+  });
+  syncSettingsUI();
+  window.DeadShiftW2 = { contracts: CONTRACTS, difficulty: DIFFICULTY, level: level,
+    selection: selection, payoutMultFor: payoutMultFor, twin: twin, voice: voice };
+  return {
+    version: VERSION, contracts: CONTRACTS, difficulty: DIFFICULTY,
+    gear: GEAR, monsters: MONSTERS, maps: MAPS,
+    level: level, selection: selection, payoutMultFor: payoutMultFor,
+    hostRequest: hostRequest, guestEvent: guestEvent,
+    hostMessage: hostMessage, guestMessage: guestMessage,
+    twin: twin, voice: voice, sensor: sensor,
+    _test: { validContracts: validContracts, xpProgress: xpProgress }
+  };
 })();
 
 
