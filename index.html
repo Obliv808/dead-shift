@@ -711,7 +711,7 @@
       Loot does <b>not</b> glow — if your beam is not on it, you will walk past it. Batteries are blue when lit. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
-    <div class="version-tag" id="version-tag">WAVE 9 · BUILD 1.9.0 · PROTOCOL 3</div>
+    <div class="version-tag" id="version-tag">WAVE 10 · BUILD 1.10.0 · PROTOCOL 3</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -15129,6 +15129,7 @@ var W4 = (function () {
   }
   function changelogHTML() {
     return "<h2>CHANGELOG</h2>" +
+      "<h4>WAVE 10 · BUILD 1.10.0 — SOUND</h4><p>Every monster has a voice now — breath, growl, attack, stun, retreat — panned and muffled through walls. Rooms ring like rooms: rock, steel and sterile tile each get their own echo. The Clockwork hums. Your torch clicks, warns, and dies out loud. Music leans in as they close. Captions name the new cues.</p>" +
       "<h4>WAVE 9 · BUILD 1.9.0 — MOTION</h4><p>Everything moves like it means it: monsters lean into turns, crouch before they strike and track you with their spines; your hands sag under heavy loot and follow through on throws; teammates kneel to revive; lamps sway, gates grind, landings get letterbox bars. Still pitch dark. Still no glowing loot.</p>" +
       "<h4>WAVE 8 · BUILD 1.8.2 — PITCH</h4><p>Darker still. Ambient light is nearly gone, lamps are rare dim pools, and your flashlight cone is the only real sight you have. Loot still does not glow. Navigate by beam, sound, and the faint extraction beacon. Brightness slider in Settings if you need it.</p>" +
       "<h4>WAVE 8 · BUILD 1.8.1 — DARK SHIFT</h4><p>It is properly dark now. Without your flashlight you see almost nothing; loot no longer glows — sweep the beam, watch for glints, mind the battery. Flares and teammate torches matter. Brightness slider in Settings if you need it.</p>" +
@@ -16579,7 +16580,7 @@ var DeadShiftW6 = (function () {
    hub, never a maze.
    ===================================================================== */
 var W7 = (function () {
-  var VERSION = "WAVE 9 · BUILD 1.9.0 · PROTOCOL 3";
+  var VERSION = "WAVE 10 · BUILD 1.10.0 · PROTOCOL 3";
   function $(id) { return document.getElementById(id); }
   function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
   function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
@@ -23955,7 +23956,7 @@ var DeadShiftDark = (function () {
   });
   apply();
   setInterval(apply, 150);
-  return { apply: apply, version: "WAVE 9 · BUILD 1.9.0 · PROTOCOL 3",
+  return { apply: apply, version: "WAVE 10 · BUILD 1.10.0 · PROTOCOL 3",
     state: function () { return { brightness: settings.brightness,
       hemi: hemiLight.intensity, amb: ambientLight.intensity,
       exposure: renderer.toneMappingExposure,
@@ -26105,6 +26106,560 @@ var W9ENV = (function () {
     _test: { tick: tick, discover: discover, cache: cache }
   };
   return window.DeadShiftW9ENV;
+})();
+
+
+/* ===== WAVE 10 SOUND — audio overhaul (additive, protocol 3) =====
+   All synthesized WebAudio, no files. Inserts a master limiter +
+   generated-IR convolver reverb (zone by map/room openness), layered
+   per-monster vocals (breath/growl/attack/stun/retreat) spatialised
+   with pan + wall occlusion, ship hum, torch/battery/loot/cargo/UI/
+   event/stinger layers, proximity-driven music intensity, captions.
+   Node budget: shared buses, short-lived voices capped, polls 4Hz. */
+(function () {
+  "use strict";
+  function safe(fn, fb) { try { return fn(); } catch (e) { return fb; } }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  var S = { ready: false, voices: 0, peakVoices: 0, ship: null, zone: "",
+            lastState: {}, lastVocal: {}, lastCap: 0, battStage: 0,
+            prevFlash: null, prevCarry: undefined, prevState: "",
+            prevHealth: 100, musicBoost: 0, tickAt: 0, counts: {} };
+  function bump(k) { S.counts[k] = (S.counts[k] || 0) + 1; }
+
+  /* ---------- captions (reuse w4 element + settings flag) ---------- */
+  function captionsOn() {
+    return safe(function () {
+      var raw = JSON.parse(localStorage.getItem("deadShiftA11yV1") || "null");
+      return !!(raw && raw.captions);
+    }, false);
+  }
+  function caption(text, ms) {
+    if (!captionsOn()) return;
+    var now = performance.now();
+    if (now - S.lastCap < 900) return;         // never spam the line
+    S.lastCap = now;
+    var el = document.getElementById("w4-captions");
+    if (!el) return;
+    el.textContent = text; el.classList.add("show");
+    clearTimeout(caption._t);
+    caption._t = setTimeout(function () { el.classList.remove("show"); }, ms || 2400);
+  }
+  function bearing(x, z) {
+    var dx = x - player.pos.x, dz = z - player.pos.z;
+    var fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    var dot = (fx * dx + fz * dz) / (Math.hypot(dx, dz) || 1);
+    var cross = fx * dz - fz * dx;
+    if (dot > 0.7) return "ahead";
+    if (dot < -0.7) return "behind you";
+    return cross > 0 ? "to your left" : "to your right";
+  }
+
+  /* ---------- generated impulse responses per zone ---------- */
+  function makeIR(seconds, decay, bright) {
+    var rate = audioCtx.sampleRate, len = Math.floor(rate * seconds);
+    var buf = audioCtx.createBuffer(2, len, rate);
+    for (var ch = 0; ch < 2; ch++) {
+      var d = buf.getChannelData(ch), lp = 0;
+      for (var i = 0; i < len; i++) {
+        var t = i / len;
+        var n = (Math.random() * 2 - 1) * Math.pow(1 - t, decay);
+        lp += bright * (n - lp);               // darker tail over time
+        d[i] = lp * (1 - t * 0.4);
+      }
+    }
+    return buf;
+  }
+  var ZONES = {  /* seconds, decay, brightness, wet */
+    quarry:   [2.6, 2.2, 0.16, 0.34],   /* big wet rock */
+    station:  [1.4, 2.8, 0.42, 0.22],   /* hard sterile rooms */
+    derelict: [3.2, 1.9, 0.24, 0.38],   /* steel hull */
+    ship:     [0.7, 3.2, 0.50, 0.12],   /* small cabin */
+    tight:    [0.5, 3.6, 0.30, 0.08]    /* corridors / vents */
+  };
+  function currentMapId() {
+    return safe(function () {
+      return (window.DeadShiftW3 && window.DeadShiftW3.currentMap()) || "quarry";
+    }, "quarry");
+  }
+  function roomOpenness() {
+    return safe(function () {
+      var total = 0;
+      for (var i = 0; i < 8; i++) {
+        var a = i / 8 * Math.PI * 2, d = 0;
+        for (var step = 1; step <= 10; step++) {
+          var x = player.pos.x + Math.cos(a) * step;
+          var z = player.pos.z + Math.sin(a) * step;
+          if (!isFloor(tileOfX(x), tileOfZ(z)) || collides(x, z)) break;
+          d = step;
+        }
+        total += d;
+      }
+      return total / 8;
+    }, 6);
+  }
+  function setZone(name) {
+    if (!S.ready || name === S.zone || !ZONES[name]) return;
+    S.zone = name;
+    var z = ZONES[name];
+    safe(function () {
+      if (!S.irs[name]) S.irs[name] = makeIR(z[0], z[1], z[2]);
+      S.verb.buffer = S.irs[name];
+      S.wet.gain.setTargetAtTime(z[3], audioCtx.currentTime, 0.4);
+    });
+    bump("zone:" + name);
+  }
+
+  /* ---------- graph: limiter + reverb bus + ship hum ---------- */
+  function buildGraph() {
+    if (S.ready || typeof audioCtx === "undefined" || !audioCtx || !masterGain) return;
+    safe(function () {
+      /* master limiter: masterGain -> comp -> destination */
+      var comp = audioCtx.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 12;
+      comp.attack.value = 0.003; comp.release.value = 0.24;
+      var makeup = audioCtx.createGain(); makeup.gain.value = 1.12;
+      masterGain.disconnect();
+      masterGain.connect(comp); comp.connect(makeup);
+      makeup.connect(audioCtx.destination);
+      S.comp = comp;
+      /* reverb send bus: S.bus -> dry(master) + wet convolver -> master */
+      S.bus = audioCtx.createGain(); S.bus.gain.value = 1;
+      S.bus.connect(masterGain);
+      S.verb = audioCtx.createConvolver();
+      S.wet = audioCtx.createGain(); S.wet.gain.value = 0.3;
+      var wetLp = audioCtx.createBiquadFilter();
+      wetLp.type = "lowpass"; wetLp.frequency.value = 3800;
+      S.bus.connect(S.verb); S.verb.connect(wetLp);
+      wetLp.connect(S.wet); S.wet.connect(masterGain);
+      S.irs = {};
+      S.ready = true;
+      setZone(gameState === "ship" ? "ship" : currentMapId());
+      bump("graph");
+    });
+  }
+  /* hook creation without touching core: wrap ensureAudio */
+  var baseEnsure = ensureAudio;
+  if (typeof baseEnsure === "function") {
+    ensureAudio = function () { baseEnsure(); buildGraph(); };
+  }
+
+  /* ---------- voice primitives (capped, short-lived) ---------- */
+  function track(node, dur) {
+    S.voices++; S.peakVoices = Math.max(S.peakVoices, S.voices);
+    setTimeout(function () { S.voices = Math.max(0, S.voices - 1); },
+               dur * 1000 + 120);
+  }
+  function tone(dest, freq, dur, type, gain, slide, delay, attack) {
+    if (!S.ready || S.voices > 42) return;
+    safe(function () {
+      var t = audioCtx.currentTime + (delay || 0);
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = type || "sine";
+      o.frequency.setValueAtTime(freq, t);
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(18, slide), t + dur);
+      var atk = attack || 0.01;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + atk);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(dest || S.bus);
+      o.start(t); o.stop(t + dur + 0.05); track(o, dur + (delay || 0));
+    });
+  }
+  function noise(dest, dur, freq, gain, type, delay, q) {
+    if (!S.ready || S.voices > 42 || typeof noiseBuffer === "undefined") return;
+    safe(function () {
+      if (!noiseBuffer && typeof ensureNoiseBuffer === "function") ensureNoiseBuffer();
+      if (!noiseBuffer) return;
+      var t = audioCtx.currentTime + (delay || 0);
+      var src = audioCtx.createBufferSource();
+      src.buffer = noiseBuffer; src.loop = true;
+      src.playbackRate.value = 0.85 + Math.random() * 0.3;
+      var f = audioCtx.createBiquadFilter();
+      f.type = type || "lowpass"; f.frequency.value = freq; f.Q.value = q || 0.8;
+      var g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(f); f.connect(g); g.connect(dest || S.bus);
+      src.start(t); src.stop(t + dur + 0.05); track(src, dur + (delay || 0));
+    });
+  }
+  /* spatial dest: pan + occlusion lowpass + distance gain into reverb bus */
+  function occluded(x, z) {
+    return safe(function () {
+      var dx = x - player.pos.x, dz = z - player.pos.z;
+      var d = Math.hypot(dx, dz), steps = Math.min(14, Math.floor(d));
+      for (var i = 2; i < steps; i++) {
+        var px = player.pos.x + dx * i / steps, pz = player.pos.z + dz * i / steps;
+        if (!isFloor(tileOfX(px), tileOfZ(pz)) || collides(px, pz)) return true;
+      }
+      return false;
+    }, false);
+  }
+  function spatial(x, z, range) {
+    if (!S.ready) return null;
+    var dx = x - player.pos.x, dz = z - player.pos.z;
+    var d = Math.hypot(dx, dz);
+    var vol = clamp(1 - d / (range || 34), 0, 1);
+    vol = vol * vol * (3 - 2 * vol);
+    if (vol <= 0.008) return null;
+    var occ = d > 4 && occluded(x, z);
+    var fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    var pan = d > 0.1 ? clamp((fx * dz - fz * dx) / d, -0.9, 0.9) : 0;
+    var out = safe(function () {
+      var g = audioCtx.createGain();
+      g.gain.value = vol * (occ ? 0.45 : 1);
+      var lp = audioCtx.createBiquadFilter();
+      lp.type = "lowpass"; lp.frequency.value = occ ? 520 : 9000;
+      var p = audioCtx.createStereoPanner ? audioCtx.createStereoPanner() : null;
+      g.connect(lp);
+      if (p) { p.pan.value = pan; lp.connect(p); p.connect(S.bus); }
+      else lp.connect(S.bus);
+      return g;
+    }, null);
+    return out ? { dest: out, vol: vol, dist: d, occ: occ } : null;
+  }
+
+  /* ---------- monster vocal identities (layered) ---------- */
+  var VOCALS = {
+    foreman: { cap: "[the Foreman breathes", breath: function (d, v) {
+        noise(d, 0.7, 420, 0.10 * v, "bandpass", 0, 0.7);
+        tone(d, 62, 0.7, "sawtooth", 0.05 * v, 50, 0.05, 0.2); },
+      growl: function (d, v) {
+        tone(d, 74, 1.1, "sawtooth", 0.11 * v, 49, 0, 0.15);
+        tone(d, 111, 1.0, "square", 0.04 * v, 74, 0.03, 0.15);
+        noise(d, 0.9, 300, 0.07 * v); },
+      attack: function (d, v) {
+        noise(d, 0.35, 1600, 0.16 * v, "bandpass", 0, 1.2);
+        tone(d, 98, 0.5, "sawtooth", 0.14 * v, 55); },
+      stun: function (d, v) { tone(d, 82, 0.8, "sawtooth", 0.09 * v, 41);
+        noise(d, 0.6, 500, 0.08 * v); },
+      retreat: function (d, v) { tone(d, 66, 0.9, "triangle", 0.07 * v, 44, 0, 0.2);
+        noise(d, 0.8, 700, 0.05 * v, "bandpass"); } },
+    auditor: { cap: "[paper and pen", breath: function (d, v) {
+        noise(d, 0.4, 3400, 0.045 * v, "bandpass", 0, 1.4);
+        tone(d, 1560, 0.5, "sine", 0.016 * v, 1180, 0.05, 0.15); },
+      growl: function (d, v) {
+        noise(d, 0.25, 4200, 0.06 * v, "highpass");
+        tone(d, 2093, 0.05, "square", 0.03 * v, null, 0.18);
+        tone(d, 2093, 0.05, "square", 0.03 * v, null, 0.3);
+        tone(d, 880, 0.6, "sine", 0.025 * v, 830, 0.1, 0.1); },
+      attack: function (d, v) {
+        noise(d, 0.3, 5000, 0.12 * v, "highpass");
+        tone(d, 1760, 0.45, "sawtooth", 0.06 * v, 660); },
+      stun: function (d, v) { noise(d, 0.7, 2800, 0.09 * v, "bandpass");
+        tone(d, 1174, 0.7, "sine", 0.04 * v, 587); },
+      retreat: function (d, v) { noise(d, 0.5, 3600, 0.04 * v, "bandpass", 0, 1.2);
+        tone(d, 1318, 0.4, "sine", 0.018 * v, 988, 0.1, 0.12); } },
+    hush: { cap: "[clicking", breath: function (d, v) {
+        tone(d, 2400, 0.05, "sine", 0.05 * v, 1700);
+        tone(d, 2100, 0.05, "sine", 0.045 * v, 1500, 0.16);
+        noise(d, 0.5, 900, 0.035 * v, "bandpass", 0.05, 0.8); },
+      growl: function (d, v) {
+        for (var i = 0; i < 5; i++)
+          tone(d, 2600 - i * 180, 0.045, "sine", 0.06 * v, 1800, i * 0.09);
+        tone(d, 88, 0.7, "triangle", 0.06 * v, 58, 0.1, 0.12); },
+      attack: function (d, v) {
+        for (var i = 0; i < 7; i++)
+          tone(d, 2900 - i * 220, 0.04, "square", 0.045 * v, 1600, i * 0.055);
+        noise(d, 0.4, 1200, 0.13 * v, "bandpass"); },
+      stun: function (d, v) { tone(d, 2200, 0.6, "sine", 0.05 * v, 700);
+        noise(d, 0.5, 800, 0.07 * v, "bandpass"); },
+      retreat: function (d, v) {
+        tone(d, 1900, 0.05, "sine", 0.04 * v, 1400);
+        tone(d, 1700, 0.05, "sine", 0.035 * v, 1200, 0.22); } },
+    moth: { cap: "[wings", breath: function (d, v) {
+        noise(d, 0.16, 240, 0.13 * v); noise(d, 0.16, 220, 0.11 * v, "lowpass", 0.2);
+        tone(d, 1180, 0.3, "sine", 0.014 * v, 1046, 0.05, 0.1); },
+      growl: function (d, v) {
+        for (var i = 0; i < 4; i++) noise(d, 0.13, 260 - i * 20, 0.14 * v, "lowpass", i * 0.15);
+        tone(d, 1568, 0.5, "triangle", 0.03 * v, 1244, 0.1, 0.12); },
+      attack: function (d, v) {
+        for (var i = 0; i < 6; i++) noise(d, 0.11, 320, 0.16 * v, "lowpass", i * 0.09);
+        tone(d, 1975, 0.4, "sine", 0.045 * v, 880); },
+      stun: function (d, v) { noise(d, 0.7, 300, 0.1 * v);
+        tone(d, 1046, 0.7, "sine", 0.04 * v, 523); },
+      retreat: function (d, v) {
+        noise(d, 0.15, 230, 0.1 * v); noise(d, 0.15, 210, 0.08 * v, "lowpass", 0.26); } },
+    surgeon: { cap: "[scalpel taps", breath: function (d, v) {
+        tone(d, 3200, 0.06, "sine", 0.04 * v);
+        tone(d, 2100, 0.06, "sine", 0.035 * v, null, 0.24);
+        tone(d, 58, 0.16, "sine", 0.08 * v, 44, 0.1); },
+      growl: function (d, v) {
+        tone(d, 1046, 0.09, "sine", 0.055 * v);
+        tone(d, 1046, 0.09, "sine", 0.055 * v, null, 0.32);
+        tone(d, 466, 0.7, "triangle", 0.035 * v, 415, 0.05, 0.15); },
+      attack: function (d, v) {
+        tone(d, 3520, 0.25, "sine", 0.07 * v, 1760);
+        noise(d, 0.3, 2400, 0.1 * v, "bandpass", 0.02, 2); },
+      stun: function (d, v) { tone(d, 1568, 0.7, "sine", 0.045 * v, 784);
+        noise(d, 0.4, 1800, 0.06 * v, "bandpass"); },
+      retreat: function (d, v) { tone(d, 880, 0.4, "sine", 0.035 * v, 659, 0, 0.1);
+        tone(d, 58, 0.14, "sine", 0.06 * v, 44, 0.15); } },
+    static: { cap: "[static hiss", breath: function (d, v) {
+        noise(d, 0.5, 5200, 0.04 * v, "highpass");
+        tone(d, 880, 0.45, "square", 0.015 * v, 831, 0, 0.08); },
+      growl: function (d, v) {
+        noise(d, 0.7, 4600, 0.07 * v, "highpass");
+        tone(d, 1174, 0.6, "square", 0.02 * v, 1108, 0.05, 0.06);
+        tone(d, 587, 0.6, "sawtooth", 0.02 * v, 554, 0.08, 0.06); },
+      attack: function (d, v) {
+        noise(d, 0.45, 6000, 0.13 * v, "highpass");
+        tone(d, 1568, 0.4, "square", 0.035 * v, 784); },
+      stun: function (d, v) { noise(d, 0.8, 3800, 0.08 * v, "highpass");
+        tone(d, 1046, 0.8, "square", 0.025 * v, 262); },
+      retreat: function (d, v) { noise(d, 0.6, 5000, 0.035 * v, "highpass");
+        tone(d, 740, 0.5, "square", 0.014 * v, 698, 0, 0.15); } }
+  };
+  VOCALS.twin = VOCALS.auditor;
+  function vocal(id, kind, x, z) {
+    if (!S.ready || muted || gameState !== "playing") return false;
+    var sp = spatial(x, z, kind === "breath" ? 26 : 38);
+    if (!sp) return false;
+    var def = VOCALS[id] || VOCALS.foreman;
+    (def[kind] || def.breath)(sp.dest, 1);
+    bump("vocal:" + id + ":" + kind);
+    if (sp.dist < 20 && kind !== "breath")
+      caption(def.cap + " — " + bearing(x, z) + "]");
+    return true;
+  }
+  function monsterList() {
+    var list = [];
+    safe(function () {
+      list.push({ id: "foreman", pos: monster.pos, active: true,
+                  state: monster.state, stun: monster.stunTimer > 0,
+                  windup: monster.windup || 0 });
+      list.push({ id: "auditor", pos: auditor.pos, active: auditor.active,
+                  state: auditor.windup > 0 ? "attack" : "stalk",
+                  stun: auditor.stunTimer > 0, windup: auditor.windup || 0 });
+    });
+    safe(function () {
+      if (typeof X !== "undefined" && X.beasts) X.beasts.forEach(function (b) {
+        list.push({ id: b.kind, pos: b.pos, active: b.active,
+                    state: b.state, stun: (b.stunTimer || 0) > 0,
+                    windup: b.windup || 0 });
+      });
+      var w3 = window.DeadShiftW3;
+      if (w3) {
+        list.push({ id: "surgeon", pos: w3.surgeon.pos, active: w3.surgeon.active,
+                    state: w3.surgeon.state, stun: (w3.surgeon.stunTimer || 0) > 0,
+                    windup: w3.surgeon.windup || 0 });
+        list.push({ id: "static", pos: w3.static.pos, active: w3.static.active,
+                    state: w3.static.state, stun: (w3.static.stunTimer || 0) > 0,
+                    windup: w3.static.windup || 0 });
+      }
+      if (typeof W2 !== "undefined" && W2.twin)
+        list.push({ id: "twin", pos: W2.twin.pos, active: W2.twin.active,
+                    state: "stalk", stun: (W2.twin.stunTimer || 0) > 0, windup: 0 });
+    });
+    return list;
+  }
+
+  /* ---------- ship hum + systems ---------- */
+  function shipTick() {
+    if (!S.ready) return;
+    var aboard = gameState === "ship" && !muted;
+    if (aboard && !S.ship) {
+      safe(function () {
+        var g = audioCtx.createGain(); g.gain.value = 0; g.connect(masterGain);
+        var o1 = audioCtx.createOscillator(); o1.type = "sine"; o1.frequency.value = 55;
+        var o2 = audioCtx.createOscillator(); o2.type = "triangle"; o2.frequency.value = 110.5;
+        var f = audioCtx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 320;
+        var g1 = audioCtx.createGain(); g1.gain.value = 0.5;
+        var g2 = audioCtx.createGain(); g2.gain.value = 0.14;
+        o1.connect(g1); g1.connect(f); o2.connect(g2); g2.connect(f); f.connect(g);
+        /* air handling: looped filtered noise, slow LFO on gain */
+        var src = audioCtx.createBufferSource();
+        if (!noiseBuffer && typeof ensureNoiseBuffer === "function") ensureNoiseBuffer();
+        src.buffer = noiseBuffer; src.loop = true;
+        var nf = audioCtx.createBiquadFilter(); nf.type = "bandpass";
+        nf.frequency.value = 480; nf.Q.value = 0.4;
+        var ng = audioCtx.createGain(); ng.gain.value = 0.05;
+        var lfo = audioCtx.createOscillator(); lfo.frequency.value = 0.07;
+        var lg = audioCtx.createGain(); lg.gain.value = 0.02;
+        lfo.connect(lg); lg.connect(ng.gain);
+        src.connect(nf); nf.connect(ng); ng.connect(g);
+        o1.start(); o2.start(); src.start(); lfo.start();
+        S.ship = { g: g, nodes: [o1, o2, src, lfo] };
+        bump("shipHum");
+      });
+    }
+    if (S.ship) {
+      S.ship.g.gain.setTargetAtTime(aboard ? 0.055 : 0, audioCtx.currentTime, 0.6);
+      if (!aboard && gameState === "playing") {   /* free nodes in shift */
+        var ship = S.ship; S.ship = null;
+        setTimeout(function () {
+          ship.nodes.forEach(function (n) { safe(function () { n.stop(); }); });
+        }, 1800);
+      }
+    }
+  }
+
+  /* ---------- one-shots: torch, loot, cargo, UI, events, stingers ---------- */
+  function ui(kind) {
+    if (!S.ready || muted) return;
+    if (kind === "torchOn") { noise(null, 0.05, 3200, 0.09, "highpass");
+      tone(null, 2100, 0.04, "square", 0.035, 1400, 0.02); }
+    else if (kind === "torchOff") { noise(null, 0.05, 2400, 0.08, "highpass");
+      tone(null, 1400, 0.05, "square", 0.03, 900, 0.02); }
+    else if (kind === "battLow") { tone(null, 1174, 0.09, "square", 0.045);
+      tone(null, 1174, 0.09, "square", 0.045, null, 0.16);
+      caption("[torch battery low]"); }
+    else if (kind === "battDead") { tone(null, 880, 0.3, "square", 0.05, 440);
+      noise(null, 0.2, 1800, 0.05, "bandpass"); caption("[torch died]"); }
+    else if (kind === "loot") { noise(null, 0.14, 900, 0.07, "bandpass", 0, 1);
+      tone(null, 392, 0.16, "triangle", 0.05, 523, 0.03); }
+    else if (kind === "cargoStrain") { tone(null, 73, 0.5, "sawtooth", 0.035, 62, 0, 0.15);
+      noise(null, 0.45, 500, 0.045, "bandpass", 0.05, 0.8); }
+    else if (kind === "terminal") { tone(null, 1568, 0.06, "square", 0.03);
+      tone(null, 2093, 0.08, "square", 0.03, null, 0.07);
+      noise(null, 0.18, 2600, 0.025, "bandpass", 0.02, 1.5); }
+    else if (kind === "land") { /* cinematic landing */
+      noise(null, 1.6, 400, 0.16, "lowpass", 0, 0.5);
+      tone(null, 49, 1.8, "sine", 0.16, 36.7, 0, 0.3);
+      tone(null, 196, 1.2, "triangle", 0.05, 147, 0.4, 0.3);
+      noise(null, 0.5, 1800, 0.06, "bandpass", 1.5, 1);
+      caption("[landing — systems cycling]"); }
+    else if (kind === "extract") {
+      noise(null, 1.1, 2200, 0.08, "bandpass", 0, 0.8);
+      [392, 587, 784, 1174].forEach(function (f, i) {
+        tone(null, f, 0.7, "triangle", 0.09, null, 0.15 + i * 0.16, 0.05); });
+      tone(null, 98, 1.4, "sine", 0.1, 73, 0, 0.2);
+      caption("[extraction complete]"); }
+    bump("ui:" + kind);
+  }
+  /* layer over core sfx names: wet tails + event identity + captions */
+  var EVENT_CAPS = { alarm: "[alarm klaxon]", gate: "[heavy gate grinding]",
+    rumble: "[the ground rumbles]", clang: "[metal clangs somewhere]",
+    drip: "[water drips]", buzz: "[electrical buzz]", exhaust: "[you are winded]",
+    extractCharge: "[extraction charging]", extractDone: "[extraction complete]",
+    heartbeat: "[your heart pounds]" };
+  var baseSfx = sfx;
+  if (typeof baseSfx === "function") {
+    sfx = function (name) {
+      baseSfx(name);
+      if (!S.ready || muted) return;
+      safe(function () {
+        if (EVENT_CAPS[name]) caption(EVENT_CAPS[name]);
+        if (name === "alarm") { tone(null, 622, 0.5, "square", 0.035, 587);
+          tone(null, 622, 0.5, "square", 0.035, 587, 0.55); }
+        else if (name === "rumble") { noise(null, 1.8, 160, 0.14, "lowpass");
+          tone(null, 41, 1.8, "sine", 0.12, 33, 0, 0.25); }
+        else if (name === "gate") noise(null, 2.2, 700, 0.05, "bandpass", 0.1, 0.7);
+        else if (name === "pickup") ui("loot");
+        else if (name === "heavyDrop") { noise(null, 0.5, 220, 0.12);
+          tone(null, 55, 0.6, "sine", 0.12, 36); }
+        else if (name === "win" || name === "extractDone") ui("extract");
+        else if (name === "click" && gameState === "ship") ui("terminal");
+        else if (name === "step") { /* surface body under core step */
+          var map = currentMapId();
+          noise(null, 0.07, map === "quarry" ? 500 : 1400, 0.02, "bandpass", 0, 0.8); }
+        else if (name === "hurt") { noise(null, 0.3, 700, 0.08, "bandpass");
+          tone(null, 130, 0.35, "sawtooth", 0.06, 65); }
+        else if (name === "zap") noise(null, 0.4, 3400, 0.06, "highpass", 0.03);
+        bump("sfx:" + name);
+      });
+    };
+  }
+
+  /* ---------- dynamic music intensity from nearest threat ---------- */
+  function musicTick(list) {
+    if (!S.ready || typeof music === "undefined" || !music.started) return;
+    var nearest = 99, chasing = false;
+    list.forEach(function (m) {
+      if (!m.active) return;
+      var d = Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z);
+      nearest = Math.min(nearest, d);
+      if (m.state === "chase" || m.state === "hunt" || m.windup > 0) chasing = true;
+    });
+    var boost = gameState === "playing" && !muted
+      ? clamp(1 - nearest / 26, 0, 1) * (chasing ? 1 : 0.55) : 0;
+    if (Math.abs(boost - S.musicBoost) > 0.08) {
+      S.musicBoost = boost;
+      safe(function () {
+        /* ride the duck node gently; core state machine still owns layers */
+        music.duck.gain.setTargetAtTime(1 + boost * 0.35, audioCtx.currentTime, 0.8);
+      });
+      bump("musicBoost");
+    }
+  }
+
+  /* ---------- main poll (4Hz) ---------- */
+  function tick() {
+    if (typeof audioCtx === "undefined" || !audioCtx) return;
+    if (!S.ready) { buildGraph(); if (!S.ready) return; }
+    var now = performance.now();
+    shipTick();
+    /* zone: ship cabin / tight corridor / map */
+    if (gameState === "ship") setZone("ship");
+    else if (gameState === "playing")
+      setZone(roomOpenness() < 3.2 ? "tight" : currentMapId());
+    /* state transitions: landing / extraction return */
+    if (S.prevState === "ship" && gameState === "playing") ui("land");
+    S.prevState = gameState;
+    /* torch + battery */
+    safe(function () {
+      if (S.prevFlash !== null && flashOn !== S.prevFlash)
+        ui(flashOn ? "torchOn" : "torchOff");
+      S.prevFlash = flashOn;
+      var stage = battery <= 0 ? 3 : battery <= 12 ? 2 : battery <= 25 ? 1 : 0;
+      if (stage > S.battStage && gameState === "playing")
+        ui(stage === 3 ? "battDead" : "battLow");
+      if (stage === 0) S.battStage = 0; else S.battStage = Math.max(S.battStage, stage);
+      /* cargo strain while hauling heavy */
+      var heavy = typeof carryingHeavy === "function" && carryingHeavy();
+      if (heavy && gameState === "playing" && now - (S.cargoAt || 0) > 4200) {
+        S.cargoAt = now; ui("cargoStrain");
+      }
+      /* low-HP heartbeat layer (core already beats; add body) */
+      if (gameState === "playing" && health > 0 && health <= 35 &&
+          now - (S.heartAt || 0) > 950) {
+        S.heartAt = now;
+        tone(null, 52, 0.16, "sine", 0.14, 38);
+        tone(null, 47, 0.13, "sine", 0.1, 36, 0.19);
+        bump("heartbeat");
+      }
+    });
+    if (gameState !== "playing" || muted) return;
+    var list = monsterList();
+    musicTick(list);
+    list.forEach(function (m) {
+      if (!m.active || !m.pos) return;
+      var d = Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z);
+      var prev = S.lastState[m.id] || "";
+      var cur = m.stun ? "stun" : (m.windup > 0 ? "attack" : (m.state || "stalk"));
+      if (cur !== prev) {
+        S.lastState[m.id] = cur;
+        if (cur === "stun") vocal(m.id, "stun", m.pos.x, m.pos.z);
+        else if (cur === "attack" || cur === "chase" || cur === "hunt")
+          vocal(m.id, prev === "chase" || prev === "hunt" ? "growl" : "attack",
+                m.pos.x, m.pos.z);
+        else if ((prev === "chase" || prev === "hunt" || prev === "attack") &&
+                 cur !== "stun")
+          vocal(m.id, "retreat", m.pos.x, m.pos.z);
+        else if (cur === "investigate" || cur === "search")
+          vocal(m.id, "growl", m.pos.x, m.pos.z);
+      }
+      /* breathing / idle identity, distance-gated, staggered */
+      var interval = d < 10 ? 3800 : d < 18 ? 6500 : 11000;
+      if (d < 26 && now > (S.lastVocal[m.id] || 0)) {
+        S.lastVocal[m.id] = now + interval + Math.random() * 2500;
+        vocal(m.id, d < 13 ? "breath" : "growl", m.pos.x, m.pos.z);
+      }
+    });
+  }
+  setInterval(function () { safe(tick); }, 250);
+
+  window.DeadShiftW10 = {
+    version: "WAVE 10 · BUILD 1.10.0 · PROTOCOL 3",
+    state: function () {
+      return { ready: S.ready, zone: S.zone, voices: S.voices,
+               peakVoices: S.peakVoices, shipHum: !!S.ship,
+               limiter: !!S.comp, wet: S.wet ? +S.wet.gain.value.toFixed(3) : null,
+               musicBoost: +S.musicBoost.toFixed(2), counts: S.counts };
+    },
+    vocal: vocal, ui: ui, setZone: setZone, buildGraph: buildGraph
+  };
 })();
 
 
