@@ -711,7 +711,7 @@
       Loot does <b>not</b> glow — if your beam is not on it, you will walk past it. Batteries are blue when lit. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
-    <div class="version-tag" id="version-tag">WAVE 11 · BUILD 1.11.0 · PROTOCOL 3</div>
+    <div class="version-tag" id="version-tag">WAVE 12 · BUILD 1.12.0 · PROTOCOL 3</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -1366,7 +1366,7 @@ function defaultSave() {
            xp: 0, title: "", contracts: [], map: "quarry", stationNotes: [], derelictNotes: [], glassNotes: [], tutorialDone: false,
            sightings: {}, endedAck: false,
            career: { shifts: 0, extractions: 0, deaths: 0, downs: 0, revives: 0, loot: 0, bestDay: 1 },
-           prestigeMode: "off", prestige: { station: 0, derelict: 0, badge: "" } };
+           prestigeMode: "off", prestige: { station: 0, derelict: 0, glass: 0, badge: "" }, w12: null, w12BriefSeen: false };
 }
 function sanitizeSave(raw) {
   var s = defaultSave();
@@ -1409,13 +1409,48 @@ function sanitizeSave(raw) {
   if (Array.isArray(raw.derelictNotes)) s.derelictNotes = raw.derelictNotes.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 6 && a.indexOf(n) === i; });
   if (Array.isArray(raw.glassNotes)) s.glassNotes = raw.glassNotes.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 6 && a.indexOf(n) === i; });
   s.tutorialDone = !!raw.tutorialDone;
-  if (raw.prestigeMode === "station" || raw.prestigeMode === "derelict") s.prestigeMode = raw.prestigeMode;
+  if (raw.prestigeMode === "station" || raw.prestigeMode === "derelict" || raw.prestigeMode === "glass") s.prestigeMode = raw.prestigeMode;
   if (raw.prestige && typeof raw.prestige === "object") {
     s.prestige.station = num(raw.prestige.station, 0, 999, 0);
     s.prestige.derelict = num(raw.prestige.derelict, 0, 999, 0);
+    s.prestige.glass = num(raw.prestige.glass, 0, 999, 0);
     if (typeof raw.prestige.badge === "string") s.prestige.badge = raw.prestige.badge.slice(0, 48);
   }
   s.endedAck = !!raw.endedAck;
+  s.w12BriefSeen = !!raw.w12BriefSeen;
+  if (raw.w12 && typeof raw.w12 === "object") {
+    var w12raw = raw.w12, w12out = { ach: {}, stats: {}, daily: { date: "", best: 0, wins: 0 },
+      weekly: { week: "", best: 0, done: 0 },
+      cosmetics: { pattern: "plain", decor: "none", title: "" }, armed: "" };
+    if (w12raw.ach && typeof w12raw.ach === "object")
+      Object.keys(w12raw.ach).slice(0, 200).forEach(function (k) {
+        if (/^[a-z0-9_]{1,32}$/.test(k)) w12out.ach[k] = num(w12raw.ach[k], 0, 9999999999999, 1);
+      });
+    if (w12raw.stats && typeof w12raw.stats === "object")
+      ["secretOpens","throws","cargoBanked","vaults","eventsSurvived","glassWins",
+       "weeklyDone","dailyPlays","dailyWins","bestQuotaPct","fastestExtract","streak","bestStreak"]
+        .forEach(function (k) { w12out.stats[k] = num(w12raw.stats[k], 0, 99999999, 0); });
+    if (w12raw.daily && typeof w12raw.daily === "object") {
+      if (typeof w12raw.daily.date === "string") w12out.daily.date = w12raw.daily.date.slice(0, 10);
+      w12out.daily.best = num(w12raw.daily.best, 0, 99999999, 0);
+      w12out.daily.wins = num(w12raw.daily.wins, 0, 99999, 0);
+    }
+    if (w12raw.weekly && typeof w12raw.weekly === "object") {
+      if (typeof w12raw.weekly.week === "string") w12out.weekly.week = w12raw.weekly.week.slice(0, 8);
+      w12out.weekly.best = num(w12raw.weekly.best, 0, 99999999, 0);
+      w12out.weekly.done = num(w12raw.weekly.done, 0, 1, 0);
+    }
+    if (w12raw.cosmetics && typeof w12raw.cosmetics === "object") {
+      if (["plain","hazard","reflective","frost","gilded"].indexOf(w12raw.cosmetics.pattern) >= 0)
+        w12out.cosmetics.pattern = w12raw.cosmetics.pattern;
+      if (["none","posters","trophies","plants","lights"].indexOf(w12raw.cosmetics.decor) >= 0)
+        w12out.cosmetics.decor = w12raw.cosmetics.decor;
+      if (typeof w12raw.cosmetics.title === "string")
+        w12out.cosmetics.title = w12raw.cosmetics.title.slice(0, 32);
+    }
+    if (w12raw.armed === "daily" || w12raw.armed === "weekly") w12out.armed = w12raw.armed;
+    s.w12 = w12out;
+  }
   if (raw.career && typeof raw.career === "object") {
     ["shifts","extractions","deaths","downs","revives","loot"].forEach(function (k) {
       s.career[k] = num(raw.career[k], 0, 99999999, 0);
@@ -15456,7 +15491,7 @@ var W3 = (function () {
    Local-only features; nothing here touches the wire format.
    ===================================================================== */
 var W4 = (function () {
-  var VERSION = "WAVE 11 · BUILD 1.11.0 · PROTOCOL 3";
+  var VERSION = "WAVE 12 · BUILD 1.12.0 · PROTOCOL 3";
   function $(id) { return document.getElementById(id); }
   function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
   function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
@@ -15947,6 +15982,7 @@ var W4 = (function () {
   }
   function changelogHTML() {
     return "<h2>CHANGELOG</h2>" +
+      "<h4>WAVE 12 · BUILD 1.12.0 — CAREER</h4><p>Daily and weekly crew challenges (seeded, same for every crew, local bests), 54 achievements, a full career record, earn-only cosmetics (suit patterns, cabin decor, titles), Glass Deep prestige, shareable end-of-shift report cards, a perf floor that holds frame rate, and launch polish. Still pitch dark. Loot still does not glow. No accounts, no server leaderboard.</p>" +
       "<h4>WAVE 11 · BUILD 1.11.0 — THE GLASS DEEP</h4><p>A fourth destination: a polar ice mine, Hazard VI, +35% payout and +15% quota — frozen falls, a black-ice lake, the crew still in the walls, and a secret Thaw Pocket. The Tallyman joins the roster: it counts unbanked loot, not people, so drop the pile, bank small, or ping beside it. New salvage — fragile Prisms, very heavy Coils, rotting Samples — plus Dead Air and Cold Chain contracts and a UV torch (U) that reveals handprints and loot stencils. Still pitch dark. Loot still does not glow.</p>" +
       "<h4>WAVE 10 · BUILD 1.10.0 — SOUND</h4><p>Every monster has a voice now — breath, growl, attack, stun, retreat — panned and muffled through walls. Rooms ring like rooms: rock, steel and sterile tile each get their own echo. The Clockwork hums. Your torch clicks, warns, and dies out loud. Music leans in as they close. Captions name the new cues.</p>" +
       "<h4>WAVE 9 · BUILD 1.9.0 — MOTION</h4><p>Everything moves like it means it: monsters lean into turns, crouch before they strike and track you with their spines; your hands sag under heavy loot and follow through on throws; teammates kneel to revive; lamps sway, gates grind, landings get letterbox bars. Still pitch dark. Still no glowing loot.</p>" +
@@ -29351,6 +29387,730 @@ var W11GLUE = (function () {
   });
   window.DeadShiftW11GLUE = { version: "WAVE 11 · BUILD 1.11.0 · PROTOCOL 3", oldGuests: oldGuests };
   return window.DeadShiftW11GLUE;
+})();
+
+/* =====================================================================
+   WAVE 12 · CAREER — meta/progression + launch readiness (protocol 3)
+   Daily/weekly seeded challenges (local best, no backend), 54 local
+   achievements, career stats page, earn-only cosmetics, Glass Deep
+   prestige, shareable report card, bug-report polish, perf floor,
+   accessibility audit additions, onboarding final. Additive only:
+   save.w12, cfg.w12, rec.w12. Old clients ignore all of it.
+   ===================================================================== */
+var W12 = (function () {
+  "use strict";
+  var VERSION = "WAVE 12 · BUILD 1.12.0 · PROTOCOL 3";
+  function safe(fn, fb) { try { return fn(); } catch (e) { return fb; } }
+  function esc(s) { return String(s == null ? "" : s).replace(/[<>&"]/g, ""); }
+  function $(id) { return document.getElementById(id); }
+
+  /* ---------- save.w12 (additive, migrated in place) ---------- */
+  function w12() {
+    if (!save.w12 || typeof save.w12 !== "object") save.w12 = {};
+    var w = save.w12;
+    if (!w.ach || typeof w.ach !== "object") w.ach = {};
+    if (!w.stats || typeof w.stats !== "object") w.stats = {};
+    ["secretOpens","throws","cargoBanked","vaults","eventsSurvived","glassWins",
+     "weeklyDone","dailyPlays","dailyWins","bestQuotaPct","fastestExtract","streak","bestStreak"]
+      .forEach(function (k) { if (typeof w.stats[k] !== "number") w.stats[k] = 0; });
+    if (!w.daily || typeof w.daily !== "object") w.daily = { date: "", best: 0, wins: 0 };
+    if (!w.weekly || typeof w.weekly !== "object") w.weekly = { week: "", best: 0, done: 0 };
+    if (!w.cosmetics || typeof w.cosmetics !== "object")
+      w.cosmetics = { pattern: "plain", decor: "none", title: "" };
+    if (typeof w.armed !== "string") w.armed = "";       // "" | "daily" | "weekly"
+    if (!save.prestige) save.prestige = { station: 0, derelict: 0, glass: 0, badge: "" };
+    if (typeof save.prestige.glass !== "number") save.prestige.glass = 0;
+    return w;
+  }
+  w12();
+
+  /* ---------- seeded challenges ---------- */
+  function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function rng(seed) { var a = seed >>> 0; return function () {
+    a = (a + 0x6D2B79F5) >>> 0; var t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  var MAPS12 = [["quarry","The Quarry"],["station","Research Station 09"],
+                ["derelict","The Derelict"],["glass","The Glass Deep"]];
+  var CONTRACT_POOL = ["blackout","rich_veins","twin_auditors","fragile_cargo","thin_walls",
+    "heavy_air","rush_hour","long_shift","blood_money","deep_survey","quiet_shift",
+    "glass_torch","heavy_pockets","flare_shortage"];
+  var MODS = [
+    { id:"rich", name:"Rich Seam", desc:"Quota +20%, payout +25%", quota:1.2, clock:0, pay:1.25 },
+    { id:"rush", name:"Short Fuse", desc:"Clock −45s, payout +30%", quota:1, clock:-45, pay:1.3 },
+    { id:"long", name:"Long Haul", desc:"Clock +60s, quota +30%, payout +20%", quota:1.3, clock:60, pay:1.2 },
+    { id:"lean", name:"Lean Crew", desc:"Quota −10%, payout +10%", quota:0.9, clock:0, pay:1.1 },
+    { id:"greed", name:"Greed Tax", desc:"Quota +35%, payout +45%", quota:1.35, clock:0, pay:1.45 }
+  ];
+  function todayKey(d) { d = d || new Date();
+    return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" +
+           String(d.getDate()).padStart(2,"0"); }
+  function weekKey(d) { d = d || new Date();
+    var t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    var day = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - day + 3);
+    var first = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));
+    var wk = 1 + Math.round(((t - first) / 864e5 - 3 + ((first.getUTCDay()+6)%7)) / 7);
+    return t.getUTCFullYear() + "-W" + String(wk).padStart(2,"0"); }
+  function challengeFor(key, weekly) {
+    var r = rng(hashStr("deadshift-" + key));
+    var map = MAPS12[Math.floor(r() * MAPS12.length)];
+    var pool = CONTRACT_POOL.slice(), contracts = [];
+    for (var i = 0; i < 2; i++) contracts.push(pool.splice(Math.floor(r()*pool.length),1)[0]);
+    var mod = MODS[Math.floor(r() * MODS.length)];
+    return { key: key, weekly: !!weekly, map: map[0], mapName: map[1],
+             contracts: contracts, mod: mod,
+             goal: weekly ? 900 + Math.floor(r()*8)*100 : 0 };
+  }
+  function dailyChallenge() { return challengeFor(todayKey(), false); }
+  function weeklyChallenge() { return challengeFor(weekKey(), true); }
+  function contractNames(ids) {
+    var C = (window.DeadShiftW2 && DeadShiftW2.contracts) || {};
+    return ids.map(function (id) { return (C[id] && C[id].name) || id; }).join(" + ");
+  }
+  function armChallenge(kind) {
+    if (safe(function(){return mpIsGuest();}, false)) { toast("HOST ARMS THE CHALLENGE", 2400); return; }
+    var ch = kind === "daily" ? dailyChallenge() : weeklyChallenge();
+    var w = w12(); w.armed = kind;
+    save.map = ch.map; save.contracts = ch.contracts.slice();
+    if (save.prestigeMode && save.prestigeMode !== "off") save.prestigeMode = "off";
+    persistSave();
+    toast((kind === "daily" ? "☀ DAILY" : "★ WEEKLY CREW") + " ARMED — " +
+          ch.mapName.toUpperCase() + " · " + ch.mod.name.toUpperCase() +
+          ". START THE SHIFT WHEN READY.", 5200);
+    safe(function(){ sfx("click"); });
+    if (!safe(function(){return mpActive();}, false) && gameState !== "playing")
+      safe(function(){ resetGame(); });
+    if (gameState === "hq") safe(function(){ renderHQ(); });
+    renderPanel();
+  }
+
+  /* challenge + Glass prestige modifiers ride shiftConfigFor (additive cfg.w12) */
+  var baseCfg12 = shiftConfigFor;
+  shiftConfigFor = function (day, crewSize) {
+    var cfg = baseCfg12(day, crewSize);
+    safe(function () {
+      var w = w12();
+      if (save.ended && save.prestigeMode === "glass" &&
+          !(cfg.campaign && cfg.campaign.finale)) {
+        var t = (save.prestige.glass | 0) + 1;
+        cfg.mapId = "glass";
+        cfg.prestige = { mode: "glass", tier: t };
+        cfg.quota = Math.round(cfg.quota * (1.15 + Math.min(0.3, (t-1)*0.04)) / 5) * 5;
+        cfg.shiftLen = Math.max(180, cfg.shiftLen - Math.min(60, 15 + (t-1)*10));
+        cfg.payoutMult = Math.round(Math.min(2.7, (cfg.payoutMult||1) *
+          (1.45 + Math.min(0.35, (t-1)*0.05))) * 100) / 100;
+        cfg.damageMult = (cfg.damageMult||1) * (1 + Math.min(0.32, 0.1 + (t-1)*0.04));
+        cfg.speedMult = (cfg.speedMult||1) * (1 + Math.min(0.12, 0.04 + (t-1)*0.015));
+        cfg.chaseSpeed = Math.min(6.7, cfg.chaseSpeed * 1.05);
+        cfg.senseMult *= 1.15; cfg.hearMult *= 1.15;
+        cfg.lampScale = Math.min(cfg.lampScale || 1, 0.6);
+        cfg.batteryDrainMult = (cfg.batteryDrainMult||1) * 1.2;
+        cfg.twinAuditor = true;
+        cfg.prestigeRoster = ["Foreman","Auditor","Twin Auditor","Hush","Static","Tallyman"];
+      }
+      if (w.armed === "daily" || w.armed === "weekly") {
+        var ch = w.armed === "daily" ? dailyChallenge() : weeklyChallenge();
+        cfg.w12 = { kind: w.armed, key: ch.key, map: ch.map, mod: ch.mod.id, goal: ch.goal };
+        cfg.mapId = ch.map;
+        cfg.quota = Math.max(50, Math.round(cfg.quota * ch.mod.quota / 5) * 5);
+        cfg.shiftLen = Math.max(120, cfg.shiftLen + ch.mod.clock);
+        cfg.payoutMult = Math.round(Math.min(2.8, (cfg.payoutMult||1) * ch.mod.pay) * 100) / 100;
+      }
+    });
+    return cfg;
+  };
+
+  /* ---------- metrics + achievements (54, local only) ---------- */
+  function metrics() {
+    var c = save.career || {}, w = w12(), p = save.prestige || {};
+    var notes = (save.notes||[]).length + (save.stationNotes||[]).length +
+                (save.derelictNotes||[]).length + (save.glassNotes||[]).length;
+    var sight = save.sightings || {};
+    var monsters = Object.keys(sight).filter(function(k){return sight[k]>0;}).length;
+    return {
+      shifts: c.shifts||0, extractions: c.extractions||0, deaths: c.deaths||0,
+      downs: c.downs||0, revives: c.revives||0, loot: c.loot||0, bestDay: c.bestDay||1,
+      seals: (save.seals||[]).filter(Boolean).length, notes: notes,
+      prestigeTotal: (p.station|0)+(p.derelict|0)+(p.glass|0),
+      glassPrestige: p.glass|0, dailyBest: w.daily.best||0, dailyWins: w.daily.wins||0,
+      weeklyDone: w.stats.weeklyDone||0, glassWins: w.stats.glassWins||0,
+      secretOpens: w.stats.secretOpens||0, throws: w.stats.throws||0,
+      cargoBanked: w.stats.cargoBanked||0, vaults: w.stats.vaults||0,
+      eventsSurvived: w.stats.eventsSurvived||0, bestStreak: w.stats.bestStreak||0,
+      bestQuotaPct: w.stats.bestQuotaPct||0, monstersSeen: monsters,
+      achievements: Object.keys(w.ach).length, xp: save.xp||0, bank: save.bank||0,
+      ended: save.ended ? 1 : 0
+    };
+  }
+  function A(id,name,cat,metric,thr,desc){return{id:id,name:name,cat:cat,metric:metric,thr:thr,desc:desc};}
+  var ACH = [
+    A("first_clock","First Clock-In","Shifts","shifts",1,"Start a shift."),
+    A("ten_shifts","Regular","Shifts","shifts",10,"Work 10 shifts."),
+    A("fifty_shifts","Company Man","Shifts","shifts",50,"Work 50 shifts."),
+    A("first_out","Got Out","Shifts","extractions",1,"Extract once."),
+    A("ten_out","Reliable","Shifts","extractions",10,"Extract 10 times."),
+    A("twentyfive_out","Extraction Artist","Shifts","extractions",25,"Extract 25 times."),
+    A("day5","Day Five","Shifts","bestDay",5,"Reach Day 5."),
+    A("day10","Double Digits","Shifts","bestDay",10,"Reach Day 10."),
+    A("day20","The Long Contract","Shifts","bestDay",20,"Reach Day 20."),
+    A("streak3","Hot Streak","Shifts","bestStreak",3,"Extract 3 shifts in a row."),
+    A("streak7","Untouchable Week","Shifts","bestStreak",7,"Extract 7 shifts in a row."),
+    A("quota150","Overachiever","Shifts","bestQuotaPct",150,"Bank 150% of quota in one shift."),
+    A("quota200","Management Material","Shifts","bestQuotaPct",200,"Bank 200% of quota in one shift."),
+    A("loot5k","Five Grand","Loot","loot",5000,"Bank $5,000 career loot."),
+    A("loot25k","Serious Money","Loot","loot",25000,"Bank $25,000 career loot."),
+    A("loot100k","The Take","Loot","loot",100000,"Bank $100,000 career loot."),
+    A("bank10k","Savings Account","Loot","bank",10000,"Hold $10,000 in the bank."),
+    A("throw10","Yeet Certified","Loot","throws",10,"Throw loot 10 times."),
+    A("throw50","Aerial Logistics","Loot","throws",50,"Throw loot 50 times."),
+    A("cargo1","Heavy Lifting","Loot","cargoBanked",1,"Bank a two-person cargo crate."),
+    A("cargo5","Freight Crew","Loot","cargoBanked",5,"Bank 5 cargo crates."),
+    A("vault1","Vault Crew","Crew","vaults",1,"Open the crew vault."),
+    A("vault5","Safe Crackers","Crew","vaults",5,"Open the crew vault 5 times."),
+    A("revive1","Back On Your Feet","Crew","revives",1,"Revive a teammate."),
+    A("revive10","Field Medic","Crew","revives",10,"Revive teammates 10 times."),
+    A("revive25","Guardian Angel","Crew","revives",25,"Revive teammates 25 times."),
+    A("downs5","It Happens","Crew","downs",5,"Get downed 5 times and keep clocking in."),
+    A("deaths5","Occupational Hazard","Crew","deaths",5,"Die 5 times. The company notes it."),
+    A("weekly1","Crew Challenge","Crew","weeklyDone",1,"Complete a weekly crew challenge."),
+    A("weekly4","Monthly Crew","Crew","weeklyDone",4,"Complete 4 weekly crew challenges."),
+    A("seen3","Know Your Hazards","Monsters","monstersSeen",3,"Sight 3 different monsters."),
+    A("seen6","Hazard Log Complete-ish","Monsters","monstersSeen",6,"Sight 6 different monsters."),
+    A("seen7","Full Roster","Monsters","monstersSeen",7,"Sight every monster type."),
+    A("events5","Complication Proof","Monsters","eventsSurvived",5,"Extract through 5 dynamic events."),
+    A("events15","Chaos Department","Monsters","eventsSurvived",15,"Extract through 15 dynamic events."),
+    A("seal1","First Seal","Exploration","seals",1,"Recover a Seal Stone."),
+    A("seal3","All Three Seals","Exploration","seals",3,"Recover all Seal Stones."),
+    A("ended","Heart Sealed","Exploration","ended",1,"Finish the campaign."),
+    A("notes6","Field Reader","Exploration","notes",6,"Find 6 field notes."),
+    A("notes14","Archivist","Exploration","notes",14,"Find 14 field notes."),
+    A("notes20","The Whole Story","Exploration","notes",20,"Find 20 field notes."),
+    A("secret1","Behind The Wall","Exploration","secretOpens",1,"Open a secret area."),
+    A("secret4","Every Map Has One","Exploration","secretOpens",4,"Open 4 secret areas."),
+    A("glass1","Glass Walker","Exploration","glassWins",1,"Extract from the Glass Deep."),
+    A("glass5","Polar Regular","Exploration","glassWins",5,"Extract from the Glass Deep 5 times."),
+    A("daily1","Daily Grind","Mastery","dailyWins",1,"Win a daily challenge."),
+    A("daily5","Daily Habit","Mastery","dailyWins",5,"Win 5 daily challenges."),
+    A("dailybest","Big Day","Mastery","dailyBest",1000,"Bank $1,000 in a daily challenge."),
+    A("prestige1","Prestige I","Mastery","prestigeTotal",1,"Clear a prestige contract."),
+    A("prestige5","Prestige V","Mastery","prestigeTotal",5,"Clear 5 prestige contracts."),
+    A("glassprestige","Glass Prestige","Mastery","glassPrestige",1,"Clear a Glass Deep prestige contract."),
+    A("xp1000","Seasoned","Mastery","xp",1000,"Earn 1,000 career XP."),
+    A("ach25","Badge Collector","Mastery","achievements",25,"Unlock 25 achievements."),
+    A("ach50","Company Legend (Local)","Mastery","achievements",50,"Unlock 50 achievements.")
+  ];
+  var unlockQueue = [];
+  function evaluateAchievements(quiet) {
+    var w = w12(), m = metrics(), fresh = [];
+    ACH.forEach(function (a) {
+      if (!w.ach[a.id] && (m[a.metric]||0) >= a.thr) {
+        w.ach[a.id] = Date.now(); fresh.push(a);
+      }
+    });
+    if (fresh.length) {
+      persistSave();
+      if (!quiet) fresh.slice(0,3).forEach(function (a, i) {
+        setTimeout(function(){ toast("🏆 ACHIEVEMENT — " + a.name.toUpperCase() +
+          " · " + a.desc, 5200); safe(function(){sfx("buy");}); }, 600 + i*1400);
+      });
+      /* second pass: badge-collector thresholds may now trip */
+      if (fresh.length && Object.keys(w.ach).length >= 25) evaluateAchievements(quiet);
+    }
+    return fresh;
+  }
+
+  /* ---------- cosmetics (earn-only, no pay) ---------- */
+  var COSMETICS = [
+    { kind:"pattern", id:"plain", name:"Plain Suit", metric:"shifts", thr:0 },
+    { kind:"pattern", id:"hazard", name:"Hazard Stripes", metric:"extractions", thr:3 },
+    { kind:"pattern", id:"reflective", name:"Reflective Trim", metric:"loot", thr:10000 },
+    { kind:"pattern", id:"frost", name:"Frost Etch", metric:"glassWins", thr:1 },
+    { kind:"pattern", id:"gilded", name:"Gilded Seams", metric:"prestigeTotal", thr:1 },
+    { kind:"decor", id:"none", name:"Bare Cabin", metric:"shifts", thr:0 },
+    { kind:"decor", id:"posters", name:"Hazard Posters", metric:"notes", thr:6 },
+    { kind:"decor", id:"trophies", name:"Trophy Wall+", metric:"achievements", thr:15 },
+    { kind:"decor", id:"plants", name:"Cabin Plants", metric:"weeklyDone", thr:1 },
+    { kind:"decor", id:"lights", name:"String Lights", metric:"dailyWins", thr:3 },
+    { kind:"title", id:"", name:"No Title", metric:"shifts", thr:0 },
+    { kind:"title", id:"Daily Grinder", name:"Title: Daily Grinder", metric:"dailyWins", thr:3 },
+    { kind:"title", id:"Vault Runner", name:"Title: Vault Runner", metric:"vaults", thr:3 },
+    { kind:"title", id:"Glass Walker", name:"Title: Glass Walker", metric:"glassWins", thr:3 },
+    { kind:"title", id:"Badge Collector", name:"Title: Badge Collector", metric:"achievements", thr:25 }
+  ];
+  function cosmeticUnlocked(c) { return (metrics()[c.metric]||0) >= c.thr; }
+  function applyCosmetics() {
+    safe(function () {
+      var w = w12(), p = w.cosmetics.pattern;
+      var tint = { plain:0x000000, hazard:0xffb52e, reflective:0xcfd8dc,
+                   frost:0x9fd8ff, gilded:0xd8a820 }[p] || 0;
+      if (typeof gloveMat !== "undefined" && gloveMat.emissive) {
+        gloveMat.emissive.setHex(tint);
+        gloveMat.emissiveIntensity = p === "plain" ? 0 : 0.18;
+      }
+      if (w.cosmetics.title) save.title = w.cosmetics.title;
+      document.body.setAttribute("data-w12-decor", w.cosmetics.decor || "none");
+      var badge = $("w12-decor-badge");
+      if (badge) badge.textContent = { none:"", posters:"⚠ HAZARD POSTERS",
+        trophies:"🏆 TROPHY WALL+", plants:"🪴 CABIN PLANTS",
+        lights:"✦ STRING LIGHTS" }[w.cosmetics.decor] || "";
+    });
+  }
+
+  /* ---------- report card (shareable text + PNG download) ---------- */
+  var lastReport = null;
+  function reportText(r) {
+    return "DEAD SHIFT — SHIFT REPORT\n" +
+      (r.won ? "✓ EXTRACTED" : "✗ SHIFT FAILED") + " · Day " + r.day + " · " + r.mapName + "\n" +
+      "Banked $" + r.banked + " / $" + r.quota + " quota (" + r.pct + "%) · " + r.items + " items\n" +
+      "Time " + r.time + (r.challenge ? " · " + r.challenge : "") + "\n" +
+      "Career: " + r.shifts + " shifts · " + r.extractions + " extractions · " +
+      r.achievements + "/" + ACH.length + " achievements\n" +
+      "Clock in. Don't clock out. · " + VERSION;
+  }
+  function downloadReportPNG() {
+    if (!lastReport) { toast("FINISH A SHIFT FIRST — NO REPORT YET", 2600); return; }
+    safe(function () {
+      var cv = document.createElement("canvas"); cv.width = 1200; cv.height = 630;
+      var g = cv.getContext("2d"), r = lastReport;
+      g.fillStyle = "#0b0a08"; g.fillRect(0,0,1200,630);
+      g.strokeStyle = r.won ? "#2effa8" : "#ff5a3c"; g.lineWidth = 6;
+      g.strokeRect(24,24,1152,582);
+      g.fillStyle = "#ffb52e"; g.font = "800 64px system-ui,sans-serif";
+      g.fillText("DEAD SHIFT", 64, 120);
+      g.fillStyle = "#f2ead8"; g.font = "700 40px system-ui,sans-serif";
+      g.fillText((r.won ? "✓ EXTRACTED" : "✗ SHIFT FAILED") + " · DAY " + r.day, 64, 200);
+      g.font = "400 34px system-ui,sans-serif"; g.fillStyle = "#d8cdb4";
+      g.fillText(r.mapName + " · Banked $" + r.banked + " / $" + r.quota +
+                 " (" + r.pct + "%)", 64, 280);
+      g.fillText(r.items + " items · " + r.time +
+                 (r.challenge ? " · " + r.challenge : ""), 64, 340);
+      g.fillText("Career: " + r.shifts + " shifts · " + r.extractions +
+                 " extractions · " + r.achievements + "/" + ACH.length + " achievements", 64, 420);
+      g.fillStyle = "#8a7d63"; g.font = "400 28px system-ui,sans-serif";
+      g.fillText("Clock in. Don't clock out.", 64, 520);
+      var a = document.createElement("a");
+      a.href = cv.toDataURL("image/png"); a.download = "dead-shift-report.png";
+      document.body.appendChild(a); a.click(); a.remove();
+      toast("REPORT CARD DOWNLOADED", 2600);
+    });
+  }
+  function copyText(text, okMsg) {
+    safe(function () {
+      if (navigator.clipboard && navigator.clipboard.writeText)
+        navigator.clipboard.writeText(text).then(function(){ toast(okMsg, 2800); },
+          function(){ fallback(text); });
+      else fallback(text);
+    });
+    function fallback(t) {
+      var ta = document.createElement("textarea"); ta.value = t;
+      ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); toast(okMsg, 2800); } catch (e) {}
+      ta.remove();
+    }
+  }
+
+  /* ---------- bug report / feedback polish ---------- */
+  var fpsEMA = 60, nodeCount = 0, lightCount = 0;
+  function bugReportText() {
+    return ["DEAD SHIFT BUG REPORT", VERSION,
+      "day " + save.day + " · map " + (save.map||"?") + " · state " + gameState +
+      " · bank $" + save.bank + " · achievements " + Object.keys(w12().ach).length,
+      "fps~" + Math.round(fpsEMA) + " · scene nodes " + nodeCount +
+      " · lights " + lightCount + " · pixelRatio " +
+      safe(function(){return renderer.getPixelRatio().toFixed(2);},"?"),
+      "settings: brightness " + safe(function(){return settings.brightness;},"?") +
+      " · atmosphere " + safe(function(){return settings.atmosphere;},"?") +
+      " · reduceMotion " + safe(function(){return !!settings.reduceMotion;},"?"),
+      "ua: " + navigator.userAgent.slice(0, 110),
+      "what happened (edit me): "].join("\n");
+  }
+
+  /* ---------- perf floor: fps watch + node/light budgets ---------- */
+  var lowFpsSince = 0, prStep = 0;
+  function perfTick(now) {
+    safe(function () {
+      if (gameState !== "playing" && gameState !== "ship") return;
+      if (fpsEMA < 38 && prStep < 2) {
+        if (!lowFpsSince) lowFpsSince = now;
+        else if (now - lowFpsSince > 5000) {
+          prStep++; lowFpsSince = 0;
+          var pr = Math.max(0.5, renderer.getPixelRatio() * 0.75);
+          renderer.setPixelRatio(pr);
+          toast("PERF FLOOR — RENDER SCALE " + pr.toFixed(2) +
+                " TO HOLD FRAME RATE (GRAPHICS SETTING OVERRIDES)", 4200);
+        }
+      } else lowFpsSince = 0;
+    });
+  }
+  (function fpsLoop() {
+    var last = performance.now(), frames = 0, acc = 0;
+    function step(now) {
+      frames++; acc += now - last; last = now;
+      if (acc >= 1000) { fpsEMA = fpsEMA * 0.5 + (frames * 1000 / acc) * 0.5;
+        frames = 0; acc = 0; perfTick(now); }
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  })();
+  function auditScene() {
+    safe(function () {
+      nodeCount = 0; lightCount = 0;
+      scene.traverse(function (o) { nodeCount++; if (o.isLight) lightCount++; });
+    });
+    return { nodes: nodeCount, lights: lightCount, fps: Math.round(fpsEMA),
+             budget: { nodes: 6000, lights: 80 },
+             overBudget: nodeCount > 6000 || lightCount > 80 };
+  }
+
+  /* ---------- career panel (HQ + ship decor badge) ---------- */
+  var style = document.createElement("style");
+  style.textContent =
+    "#w12-panel{position:fixed;inset:0;display:none;align-items:center;justify-content:center;" +
+    "background:rgba(4,4,6,.82);z-index:60;padding:16px;box-sizing:border-box}" +
+    "#w12-panel.show{display:flex}" +
+    ".w12-card{background:#14110c;border:1px solid rgba(255,181,46,.45);max-width:860px;width:100%;" +
+    "max-height:92vh;overflow:auto;padding:20px 22px;color:#f2ead8;box-sizing:border-box}" +
+    ".w12-card h2{margin:0 0 4px;letter-spacing:.08em}.w12-card h4{color:#ffb52e;letter-spacing:.18em;" +
+    "font-size:11px;margin:18px 0 8px}.w12-grid{display:grid;grid-template-columns:repeat(auto-fit," +
+    "minmax(118px,1fr));gap:8px}.w12-cell{background:rgba(10,9,7,.62);border:1px solid " +
+    "rgba(232,224,208,.2);padding:9px 6px;text-align:center}.w12-cell .k{font-size:9.5px;" +
+    "letter-spacing:.18em;color:#a99c83}.w12-cell .v{font-size:20px;font-weight:800}" +
+    ".w12-row{display:flex;flex-wrap:wrap;gap:8px}.w12-btn{background:#241d12;color:#f2ead8;" +
+    "border:1px solid rgba(255,181,46,.5);padding:10px 14px;cursor:pointer;font-weight:700;" +
+    "min-height:44px}.w12-btn:hover,.w12-btn:focus-visible{background:#3a2d16;outline:2px solid #ffb52e}" +
+    ".w12-btn[disabled]{opacity:.45;cursor:not-allowed}.w12-btn.on{border-color:#2effa8;color:#2effa8}" +
+    ".w12-ach{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px}" +
+    ".w12-ach div{border:1px solid rgba(232,224,208,.16);padding:7px 9px;font-size:12.5px;opacity:.55}" +
+    ".w12-ach div.got{opacity:1;border-color:rgba(46,255,168,.5)}.w12-dim{color:#a99c83;font-size:12.5px}" +
+    "#w12-decor-badge{position:fixed;left:14px;bottom:12px;z-index:30;color:#ffb52e;" +
+    "font:700 11px ui-monospace,monospace;letter-spacing:.2em;pointer-events:none}";
+  document.head.appendChild(style);
+  var panel = document.createElement("div"); panel.id = "w12-panel";
+  panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "Career");
+  document.body.appendChild(panel);
+  var decorBadge = document.createElement("div"); decorBadge.id = "w12-decor-badge";
+  document.body.appendChild(decorBadge);
+  panel.addEventListener("click", function (e) { if (e.target === panel) closePanel(); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && panel.classList.contains("show")) closePanel();
+  });
+  function closePanel() { panel.classList.remove("show"); }
+  function challengeCard(kind) {
+    var ch = kind === "daily" ? dailyChallenge() : weeklyChallenge();
+    var w = w12();
+    var rec = kind === "daily"
+      ? (w.daily.date === ch.key ? "Best today: $" + w.daily.best + " · Wins: " + w.daily.wins
+                                 : "No attempt recorded today.")
+      : (w.weekly.week === ch.key ? "Best this week: $" + w.weekly.best +
+                                    (w.weekly.done ? " · ✓ COMPLETE" : " · goal $" + ch.goal)
+                                  : "Goal: bank $" + ch.goal + " in one crew shift.");
+    return "<div class='w12-cell' style='text-align:left'><div class='k'>" +
+      (kind === "daily" ? "☀ DAILY CHALLENGE · " : "★ WEEKLY CREW CHALLENGE · ") + esc(ch.key) +
+      "</div><b>" + esc(ch.mapName) + "</b><br><span class='w12-dim'>" +
+      esc(contractNames(ch.contracts)) + " · " + esc(ch.mod.name) + " (" + esc(ch.mod.desc) +
+      ")<br>" + esc(rec) + "</span><br><button type='button' class='w12-btn" +
+      (w.armed === kind ? " on" : "") + "' data-w12arm='" + kind + "'>" +
+      (w.armed === kind ? "✓ ARMED — START SHIFT" : "ARM " + kind.toUpperCase()) +
+      "</button></div>";
+  }
+  function renderPanel() {
+    if (!panel.classList.contains("show")) return;
+    var m = metrics(), w = w12();
+    var cells = [["SHIFTS",m.shifts],["EXTRACTIONS",m.extractions],["DEATHS",m.deaths],
+      ["DOWNS",m.downs],["REVIVES",m.revives],["LOOT BANKED","$"+m.loot],
+      ["BEST DAY",m.bestDay],["SECRETS",m.secretOpens],["MONSTERS SEEN",m.monstersSeen+"/7"],
+      ["PRESTIGE",m.prestigeTotal],["DAILY WINS",m.dailyWins],["WEEKLY DONE",m.weeklyDone],
+      ["ACHIEVEMENTS",m.achievements+"/"+ACH.length],["BEST STREAK",m.bestStreak]];
+    var cats = {};
+    ACH.forEach(function(a){ (cats[a.cat] = cats[a.cat] || []).push(a); });
+    var achHTML = Object.keys(cats).map(function (cat) {
+      var got = cats[cat].filter(function(a){return w.ach[a.id];}).length;
+      return "<h4>" + esc(cat.toUpperCase()) + " · " + got + "/" + cats[cat].length +
+        "</h4><div class='w12-ach'>" + cats[cat].map(function (a) {
+          return "<div class='" + (w.ach[a.id] ? "got" : "") + "'>" +
+            (w.ach[a.id] ? "🏆 " : "🔒 ") + "<b>" + esc(a.name) + "</b><br>" +
+            "<span class='w12-dim'>" + esc(a.desc) + "</span></div>";
+        }).join("") + "</div>";
+    }).join("");
+    var cosHTML = ["pattern","decor","title"].map(function (kind) {
+      return "<div class='w12-row'>" + COSMETICS.filter(function(c){return c.kind===kind;})
+        .map(function (c) {
+          var un = cosmeticUnlocked(c);
+          var cur = kind === "pattern" ? w.cosmetics.pattern
+                  : kind === "decor" ? w.cosmetics.decor : w.cosmetics.title;
+          return "<button type='button' class='w12-btn" + (cur === c.id ? " on" : "") +
+            "' data-w12cos='" + kind + ":" + esc(c.id) + "'" + (un ? "" : " disabled") + ">" +
+            (un ? "" : "🔒 ") + esc(c.name) +
+            (un ? "" : " (" + c.metric + " " + c.thr + ")") + "</button>";
+        }).join("") + "</div>";
+    }).join("");
+    var audit = auditScene();
+    panel.innerHTML = "<div class='w12-card'><h2>CAREER</h2>" +
+      "<div class='w12-dim'>" + VERSION + " · Local records only — no accounts, " +
+      "no server leaderboard (that needs a backend decision).</div>" +
+      "<h4>— CHALLENGES (SEEDED, SAME FOR EVERY CREW TODAY) —</h4>" +
+      "<div class='w12-grid' style='grid-template-columns:repeat(auto-fit,minmax(280px,1fr))'>" +
+      challengeCard("daily") + challengeCard("weekly") + "</div>" +
+      "<h4>— CAREER RECORD —</h4><div class='w12-grid'>" + cells.map(function (x) {
+        return "<div class='w12-cell'><div class='k'>" + x[0] + "</div><div class='v'>" +
+               x[1] + "</div></div>"; }).join("") + "</div>" +
+      "<h4>— PRESTIGE · GLASS DEEP —</h4><div class='w12-dim'>" +
+      (save.ended ? "Glass prestige cleared: " + (save.prestige.glass|0) +
+        ". Arm it below; each tier raises quota/damage and payout."
+        : "🔒 Seal the Heart to unlock prestige, including the Glass Deep.") +
+      "</div><div class='w12-row'><button type='button' class='w12-btn" +
+      (save.prestigeMode === "glass" ? " on" : "") + "' data-w12glass='1'" +
+      (save.ended ? "" : " disabled") + ">" +
+      (save.prestigeMode === "glass" ? "✓ GLASS PRESTIGE ARMED" : "ARM GLASS PRESTIGE") +
+      "</button><button type='button' class='w12-btn' data-w12glass='0'>PRESTIGE OFF</button></div>" +
+      "<h4>— COSMETICS (EARNED, NEVER SOLD) —</h4>" + cosHTML +
+      "<h4>— REPORT + FEEDBACK —</h4><div class='w12-row'>" +
+      "<button type='button' class='w12-btn' data-w12act='report-copy'>COPY REPORT CARD</button>" +
+      "<button type='button' class='w12-btn' data-w12act='report-png'>DOWNLOAD REPORT PNG</button>" +
+      "<button type='button' class='w12-btn' data-w12act='bug'>COPY BUG REPORT</button></div>" +
+      "<div class='w12-dim'>Perf: fps~" + audit.fps + " · scene nodes " + audit.nodes +
+      "/" + audit.budget.nodes + " · lights " + audit.lights + "/" + audit.budget.lights +
+      (audit.overBudget ? " · ⚠ OVER BUDGET" : " · within budget") +
+      ". Accessibility: captions, flash-reduce, shape-coded warnings, remappable keys, " +
+      "brightness + reduce-motion in Settings. Keyboard + mouse.</div>" +
+      "<h4>— ACHIEVEMENTS · " + m.achievements + "/" + ACH.length + " —</h4>" + achHTML +
+      "<div class='w12-row' style='margin-top:16px'>" +
+      "<button type='button' class='w12-btn' data-w12act='close'>CLOSE</button></div></div>";
+    panel.querySelectorAll("[data-w12arm]").forEach(function (b) {
+      b.addEventListener("click", function () { armChallenge(b.getAttribute("data-w12arm")); });
+    });
+    panel.querySelectorAll("[data-w12cos]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var parts = b.getAttribute("data-w12cos").split(":");
+        w12().cosmetics[parts[0]] = parts.slice(1).join(":");
+        persistSave(); applyCosmetics(); renderPanel();
+        if (safe(function(){return mpActive();},false)) safe(function(){mpGearChanged();});
+      });
+    });
+    panel.querySelectorAll("[data-w12glass]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        save.prestigeMode = b.getAttribute("data-w12glass") === "1" ? "glass" : "off";
+        if (save.prestigeMode === "glass") { save.map = "glass"; w12().armed = ""; }
+        persistSave(); safe(function(){sfx("click");});
+        if (!safe(function(){return mpActive();},false) && gameState !== "playing")
+          safe(function(){resetGame();});
+        if (gameState === "hq") safe(function(){renderHQ();});
+        renderPanel();
+      });
+    });
+    panel.querySelectorAll("[data-w12act]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var act = b.getAttribute("data-w12act");
+        if (act === "close") closePanel();
+        else if (act === "report-png") downloadReportPNG();
+        else if (act === "report-copy") {
+          if (!lastReport) toast("FINISH A SHIFT FIRST — NO REPORT YET", 2600);
+          else copyText(reportText(lastReport), "REPORT CARD COPIED — PASTE IT ANYWHERE");
+        } else if (act === "bug")
+          copyText(bugReportText(), "BUG REPORT COPIED — PASTE IT IN THE COMMENTS");
+      });
+    });
+  }
+  function openPanel12() { evaluateAchievements(true); panel.classList.add("show"); renderPanel(); }
+
+  /* HQ entry point */
+  var baseRenderHQ12 = renderHQ;
+  renderHQ = function () {
+    baseRenderHQ12();
+    safe(function () {
+      var host = $("w12-hq");
+      if (!host) {
+        host = document.createElement("div"); host.id = "w12-hq";
+        var grid = $("store-grid");
+        if (grid && grid.parentNode) grid.parentNode.insertBefore(host, grid);
+      }
+      var m = metrics(), d = dailyChallenge(), wk = weeklyChallenge();
+      host.innerHTML = "<div class='hq-section'>— CAREER · CHALLENGES · ACHIEVEMENTS —</div>" +
+        "<div class='w12-dim' style='text-align:center'>☀ Daily: " + esc(d.mapName) +
+        " · " + esc(d.mod.name) + " &nbsp;·&nbsp; ★ Weekly crew: " + esc(wk.mapName) +
+        " · bank $" + wk.goal + " &nbsp;·&nbsp; 🏆 " + m.achievements + "/" + ACH.length +
+        "</div><div class='w12-row' style='justify-content:center;margin:8px 0'>" +
+        "<button type='button' class='w12-btn' id='w12-open'>OPEN CAREER</button>" +
+        "<button type='button' class='w12-btn' id='w12-arm-daily'>ARM DAILY</button>" +
+        "<button type='button' class='w12-btn' id='w12-arm-weekly'>ARM WEEKLY</button></div>";
+      $("w12-open").addEventListener("click", openPanel12);
+      $("w12-arm-daily").addEventListener("click", function(){ armChallenge("daily"); });
+      $("w12-arm-weekly").addEventListener("click", function(){ armChallenge("weekly"); });
+    });
+  };
+
+  /* ---------- shift-end recording ---------- */
+  var shiftStart = null;
+  var baseReset12 = resetGame;
+  resetGame = function (opts) {
+    baseReset12(opts);
+    safe(function () {
+      shiftStart = { revives: (save.career||{}).revives||0,
+                     at: Date.now(), map: (shiftCfg && shiftCfg.mapId) || save.map };
+      applyCosmetics(); auditScene();
+    });
+  };
+  function recordEnd(won) {
+    safe(function () {
+      var w = w12(), cfg = shiftCfg || {};
+      var mapId = cfg.mapId || save.map || "quarry";
+      var mapName = (MAPS12.filter(function(x){return x[0]===mapId;})[0]||["","The Quarry"])[1];
+      var quota = (typeof QUOTA !== "undefined" && QUOTA) || cfg.quota || 1;
+      var pct = Math.round((bankedMoney||0) / quota * 100);
+      if (pct > w.stats.bestQuotaPct) w.stats.bestQuotaPct = pct;
+      if (won) {
+        w.stats.streak++; if (w.stats.streak > w.stats.bestStreak)
+          w.stats.bestStreak = w.stats.streak;
+        if (mapId === "glass") w.stats.glassWins++;
+        var ev = safe(function(){ return window.DeadShiftW8EVT &&
+          DeadShiftW8EVT._test && DeadShiftW8EVT._test.state(); }, null);
+        if (ev && ev.done && ev.done.length) w.stats.eventsSurvived += ev.done.length;
+      } else w.stats.streak = 0;
+      var challengeLabel = "";
+      if (cfg.w12 && cfg.w12.kind === "daily") {
+        w.stats.dailyPlays++;
+        if (w.daily.date !== cfg.w12.key) w.daily = { date: cfg.w12.key, best: 0, wins: 0 };
+        if ((bankedMoney||0) > w.daily.best) w.daily.best = bankedMoney||0;
+        if (won) { w.daily.wins++; w.stats.dailyWins++; }
+        challengeLabel = "☀ Daily " + cfg.w12.key + (won ? " ✓" : "");
+      }
+      if (cfg.w12 && cfg.w12.kind === "weekly") {
+        if (w.weekly.week !== cfg.w12.key) w.weekly = { week: cfg.w12.key, best: 0, done: 0 };
+        if ((bankedMoney||0) > w.weekly.best) w.weekly.best = bankedMoney||0;
+        if (won && (bankedMoney||0) >= (cfg.w12.goal||0) && !w.weekly.done) {
+          w.weekly.done = 1; w.stats.weeklyDone++;
+          setTimeout(function(){ toast("★ WEEKLY CREW CHALLENGE COMPLETE", 5200); }, 900);
+        }
+        challengeLabel = "★ Weekly " + cfg.w12.key;
+      }
+      if (cfg.w12) w.armed = "";
+      lastReport = { won: won, day: cfg.day || save.day, mapName: mapName,
+        banked: bankedMoney||0, quota: quota, pct: pct, items: bankedCount||0,
+        time: safe(function(){ return fmtTime(missionElapsed()); }, "—"),
+        challenge: challengeLabel,
+        shifts: (save.career||{}).shifts||0,
+        extractions: (save.career||{}).extractions||0,
+        achievements: Object.keys(w.ach).length };
+      persistSave();
+      evaluateAchievements(false);
+      /* report buttons on results */
+      var stats = $(won ? "win-stats" : "fail-stats");
+      if (stats && !stats.querySelector(".w12-report")) {
+        var div = document.createElement("div"); div.className = "w12-report";
+        div.innerHTML = "<div class='w12-row' style='justify-content:center;margin-top:10px'>" +
+          "<button type='button' class='w12-btn' data-w12r='copy'>COPY REPORT CARD</button>" +
+          "<button type='button' class='w12-btn' data-w12r='png'>DOWNLOAD PNG</button>" +
+          "<button type='button' class='w12-btn' data-w12r='career'>CAREER</button></div>";
+        stats.appendChild(div);
+        div.querySelectorAll("[data-w12r]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var a = b.getAttribute("data-w12r");
+            if (a === "png") downloadReportPNG();
+            else if (a === "career") openPanel12();
+            else copyText(reportText(lastReport), "REPORT CARD COPIED");
+          });
+        });
+      }
+    });
+  }
+  var baseFinish12 = finishShift;
+  finishShift = function (won, titleHtml, reason) {
+    var was = payoutApplied;
+    baseFinish12(won, titleHtml, reason);
+    if (!was && payoutApplied && !safe(function(){return mpActive();},false)) recordEnd(won);
+  };
+  var baseApplyEnd12 = applyShiftEnd;
+  applyShiftEnd = function (won, titleHtml, reason, result) {
+    baseApplyEnd12(won, titleHtml, reason, result);
+    recordEnd(won);
+  };
+
+  /* ---------- stat taps: secrets / throws / cargo / vault (poll public state) ---------- */
+  var seen = { secret: {}, throws: 0, cargo: 0, vault: 0 };
+  setInterval(function () {
+    safe(function () {
+      if (gameState !== "playing") return;
+      var env = window.DeadShiftW8ENV;
+      if (env && env.state) { var s = env.state();
+        if (s && s.secret && s.secret.open && !seen.secret[s.map || save.map]) {
+          seen.secret[s.map || save.map] = 1; w12().stats.secretOpens++;
+          persistSave(); evaluateAchievements(false);
+        } }
+      var phys = window.DeadShiftW8PHYS;
+      if (phys && phys._test && phys._test.state) { var p = phys._test.state();
+        if (p && p.phys) { var flying = p.phys.filter(function(x){
+            return x.mode === "flying" || x.mode === "thrown"; }).length;
+          if (flying > (seen.flying||0)) { w12().stats.throws += flying-(seen.flying||0);
+            persistSave(); evaluateAchievements(true); }
+          seen.flying = flying; }
+        if (p && p.cargo) { var bankedCargo = p.cargo.filter(function(x){
+            return x.state === "banked"; }).length;
+          if (bankedCargo > seen.cargo) { w12().stats.cargoBanked += bankedCargo-seen.cargo;
+            seen.cargo = bankedCargo; persistSave(); evaluateAchievements(false); } } }
+      var mp8 = window.DeadShiftW8MP;
+      if (mp8 && mp8.state) { var q = mp8.state();
+        if (q && q.vault && q.vault.claimed && !seen.vault) {
+          seen.vault = 1; w12().stats.vaults++; persistSave(); evaluateAchievements(false);
+        } }
+    });
+  }, 1500);
+  var baseResetSeen = resetGame;
+  resetGame = function (opts) { seen = { secret:{}, throws:0, cargo:0, vault:0 };
+    baseResetSeen(opts); };
+
+  /* additive crew record */
+  safe(function () {
+    var baseCrew12 = crewSummary;
+    crewSummary = function () {
+      var list = baseCrew12();
+      safe(function () { list.forEach(function (rec) {
+        if (rec && (rec.id === safe(function(){return mp.myId;}, null) || rec.isLocal))
+          rec.w12 = { pattern: w12().cosmetics.pattern, decor: w12().cosmetics.decor,
+                      title: w12().cosmetics.title,
+                      achievements: Object.keys(w12().ach).length };
+      }); });
+      return list;
+    };
+  });
+
+  /* onboarding final: one-time Wave 12 brief for returning + new crews */
+  safe(function () {
+    if (!save.w12BriefSeen) {
+      save.w12BriefSeen = true; persistSave();
+      setTimeout(function () {
+        toast("WAVE 12 CAREER — DAILY + WEEKLY CHALLENGES, " + ACH.length +
+              " ACHIEVEMENTS AND COSMETICS AT HQ. IT IS PITCH DARK: " +
+              "YOUR FLASHLIGHT IS YOUR EYES. LOOT DOES NOT GLOW.", 8000);
+      }, 2500);
+    }
+  });
+
+  /* start-screen career entry (launch discoverability) */
+  safe(function () {
+    var play = $("play-btn");
+    if (play && !$("w12-menu-btn")) {
+      var b = document.createElement("button");
+      b.type = "button"; b.id = "w12-menu-btn"; b.className = "ghost-btn show";
+      b.textContent = "🏆 CAREER · DAILY / WEEKLY · ACHIEVEMENTS";
+      b.addEventListener("click", openPanel12);
+      play.parentNode.insertBefore(b, play.nextSibling);
+    }
+  });
+
+  evaluateAchievements(true);   /* retroactive unlocks from existing career, quiet */
+  applyCosmetics(); auditScene();
+  safe(function () { var v = $("version-tag"); if (v) v.textContent = VERSION; });
+
+  window.DeadShiftW12 = { version: VERSION, achievements: ACH, cosmetics: COSMETICS,
+    metrics: metrics, daily: dailyChallenge, weekly: weeklyChallenge,
+    arm: armChallenge, openCareer: openPanel12, evaluate: evaluateAchievements,
+    reportText: function(){ return lastReport ? reportText(lastReport) : ""; },
+    bugReport: bugReportText, audit: auditScene, w12: w12,
+    _test: { challengeFor: challengeFor, todayKey: todayKey, weekKey: weekKey,
+             recordEnd: recordEnd } };
+  return window.DeadShiftW12;
 })();
 
 /* Start the render loop after DOMContentLoaded: the first frame pays
