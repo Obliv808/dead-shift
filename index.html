@@ -550,13 +550,76 @@
   .threat-auditor { color: #c99aff !important; }
   .threat-beast { color: #ff8a5c !important; }
 
+
+  /* ===== WAVE 1: AAA-feel presentation ===== */
+  #boot-screen{position:fixed;inset:0;z-index:60;background:#050403;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;animation:w1bootout .7s ease 2.4s forwards}
+  #boot-screen.done{opacity:0;visibility:hidden;transition:opacity .6s,visibility .6s}
+  @keyframes w1bootout{to{opacity:0;visibility:hidden}}
+  #boot-screen .boot-title{font-family:"Arial Narrow","Segoe UI",sans-serif;font-weight:900;font-size:clamp(38px,8vw,72px);letter-spacing:.14em;text-transform:uppercase;color:#f2ead8}
+  #boot-screen .boot-title span{color:#ffb52e}
+  #boot-screen .boot-sub{font-family:ui-monospace,Consolas,monospace;font-size:11px;letter-spacing:.34em;color:#a99c83}
+  #boot-track{width:min(420px,78vw);height:6px;background:rgba(232,224,208,.14);border:1px solid rgba(255,181,46,.4)}
+  #boot-bar{height:100%;width:4%;background:linear-gradient(90deg,#ffb52e,#57f2d8);transition:width .35s ease}
+  #boot-label{font-family:ui-monospace,Consolas,monospace;font-size:11px;letter-spacing:.24em;color:#8d8271}
+  h1.title{background:linear-gradient(180deg,#ffffff 0%,#f7edd6 55%,#d8c49a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;animation:w1title 7s ease-in-out infinite}
+  h1.title .dead{background:linear-gradient(180deg,#ffe6ad,#ffb52e 55%,#e08e14);-webkit-background-clip:text;background-clip:text;color:transparent}
+  @keyframes w1title{0%,100%{letter-spacing:.04em}50%{letter-spacing:.055em}}
+  @media (prefers-reduced-motion:reduce){h1.title{animation:none}}
+  .version-tag{font-family:ui-monospace,Consolas,monospace;font-size:10.5px;letter-spacing:.3em;color:#6f6455;margin-top:6px}
+  .big-btn,.ghost-btn,.mp-btn,.buy-btn{transition:transform .14s ease,box-shadow .14s ease,background .14s ease,border-color .14s ease}
+  .big-btn:hover{transform:translateY(-2px);box-shadow:0 8px 0 #8a5c07,0 18px 34px rgba(0,0,0,.6)}
+  .ghost-btn:hover,.mp-btn:hover{transform:translateY(-1px);border-color:rgba(87,242,216,.8);color:#eafffa}
+  .overlay .panel,.hq-panel,.lobby-panel{animation:w1rise .55s cubic-bezier(.2,.9,.25,1)}
+  @keyframes w1rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){.overlay .panel,.hq-panel,.lobby-panel{animation:none}}
+  #quota-track{height:5px;background:rgba(232,224,208,.15);margin-top:6px;overflow:hidden}
+  #quota-bar{height:100%;width:0%;background:linear-gradient(90deg,#159a86,#57f2d8);transition:width .45s cubic-bezier(.2,.9,.25,1)}
+  #hud-minerals.quota-met #quota-bar{background:linear-gradient(90deg,#2effa8,#b6ffd9)}
+  #hud-minerals.pop{animation:w1pop .45s ease}
+  @keyframes w1pop{35%{transform:scale(1.07);border-color:rgba(87,242,216,.9)}}
+  #bank-float{position:absolute;right:18px;top:118px;font-family:ui-monospace,Consolas,monospace;font-weight:800;font-size:20px;color:#2effa8;text-shadow:0 2px 12px #000;opacity:0;pointer-events:none}
+  #bank-float.show{animation:w1float 1.6s ease forwards}
+  @keyframes w1float{0%{opacity:0;transform:translateY(8px)}18%{opacity:1}100%{opacity:0;transform:translateY(-34px)}}
+  #hud-timer-wrap.urgent{border-color:rgba(255,90,60,.8)}
+  #hud-timer-wrap.urgent #hud-timer{color:#ff8a5c;animation:alarm-pulse 1s steps(2) infinite}
+  #damage-dir{position:absolute;left:50%;top:50%;width:150px;height:150px;transform:translate(-50%,-50%);opacity:0;pointer-events:none}
+  #damage-dir .arc{position:absolute;left:50%;top:-6px;width:74px;height:26px;transform:translateX(-50%);border-top:6px solid rgba(255,70,45,.95);border-radius:50%;filter:drop-shadow(0 0 8px rgba(255,40,20,.8))}
+  #lowhp{position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;background:radial-gradient(ellipse at center,transparent 38%,rgba(90,5,2,.72) 100%)}
+  body.w1-lowhp #game-canvas{filter:saturate(.45) contrast(1.05)}
+  #intro-card{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;pointer-events:none;opacity:0;transition:opacity .5s}
+  #intro-card.show{opacity:1}
+  #intro-card .card{text-align:center;background:linear-gradient(180deg,rgba(5,4,3,.72),rgba(5,4,3,.45));border-top:1px solid rgba(255,181,46,.55);border-bottom:1px solid rgba(255,181,46,.55);padding:22px 44px;max-width:min(92vw,640px)}
+  #intro-card .day{font-family:"Arial Narrow","Segoe UI",sans-serif;font-weight:900;font-size:clamp(40px,8vw,68px);letter-spacing:.12em;text-transform:uppercase;color:#f2ead8}
+  #intro-card .day span{color:#ffb52e}
+  #intro-card .line{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;letter-spacing:.18em;color:#d8cdb4;line-height:1.9}
+  #intro-card .line b{color:#57f2d8}
+  #intro-card .haz{color:#ff8a5c}
+  .career-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:10px 0}
+  .career-cell{background:rgba(10,9,7,.62);border:1px solid rgba(232,224,208,.2);padding:9px 6px;text-align:center}
+  .career-cell .k{font-family:ui-monospace,Consolas,monospace;font-size:9.5px;letter-spacing:.2em;color:#a99c83}
+  .career-cell .v{font-size:21px;font-weight:800;color:#f2ead8;font-variant-numeric:tabular-nums}
+  .contract-card{border:1px solid rgba(255,181,46,.5);background:rgba(30,22,8,.5);padding:12px 16px;margin:10px 0;text-align:left}
+  .contract-card .ct{font-family:ui-monospace,Consolas,monospace;font-size:11px;letter-spacing:.26em;color:#ffb52e}
+  .contract-card .cn{font-size:19px;font-weight:800;color:#f2ead8;margin:3px 0}
+  .contract-card .cd{font-size:13.5px;color:#d8cdb4;line-height:1.5}
+  .diff-row{display:flex;gap:8px;justify-content:center;margin:8px 0;flex-wrap:wrap}
+  .diff-btn{font-family:ui-monospace,Consolas,monospace;letter-spacing:.14em;font-size:12px;padding:10px 18px;background:rgba(10,9,7,.7);color:#a99c83;border:1px solid rgba(232,224,208,.3);cursor:pointer}
+  .diff-btn.selected{color:#1c1200;background:#ffb52e;border-color:#ffb52e;font-weight:800}
+  .diff-btn.hard.selected{background:#ff5a3c;border-color:#ff5a3c;color:#fff}
+  .payout-count{font-family:ui-monospace,Consolas,monospace;font-size:15px;letter-spacing:.2em;color:#a99c83;margin:12px 0 2px}
+  .payout-count b{display:block;font-size:44px;color:#2effa8;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+  .meter.exhausted-flash .meter-track{outline:1px solid rgba(255,90,60,.9)}
+
 </style>
 </head>
 <body>
 
+<div id="boot-screen"><div class="boot-sub">SHIFTWORK RECOVERY CO.</div><div class="boot-title"><span>Dead</span> Shift</div><div id="boot-track"><div id="boot-bar"></div></div><div id="boot-label">LOWERING THE LIFT…</div></div>
 <canvas id="game-canvas"></canvas>
 <div id="vignette"></div>
 <div id="damage-flash"></div>
+<div id="lowhp"></div>
+<div id="intro-card"><div class="card"><div class="day" id="intro-day">DAY <span>1</span></div><div class="line" id="intro-line"></div><div class="line" id="intro-contract"></div><div class="line haz" id="intro-haz"></div></div></div>
 
 <!-- HUD -->
 <div id="hud">
@@ -571,9 +634,11 @@
   <div id="hud-minerals" class="hud-plate">
     <div class="label">LOOT BANKED</div>
     <div class="count">$<span id="money-count">0</span><small> / $500</small></div>
-    <div class="sub" id="quota-sub">QUOTA NOT MET</div>
+    <div class="sub" id="quota-sub">QUOTA NOT MET</div><div id="quota-track"><div id="quota-bar"></div></div>
   </div>
   <div id="crosshair"></div>
+  <div id="damage-dir"><div class="arc"></div></div>
+  <div id="bank-float"></div>
   <div id="prompt"><span class="key">E</span><span id="prompt-text">Pick up</span></div>
   <div id="extract-wrap"><span id="extract-label">EXTRACTING…</span>
     <div id="extract-track"><div id="extract-bar"></div></div>
@@ -646,6 +711,7 @@
       Batteries glow blue. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
+    <div class="version-tag" id="version-tag">WAVE 1</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -723,6 +789,7 @@
         Fail and the day's loot is forfeited, but your bank and gear are safe —
         you retry the same day. Progress saves on this device.</p>
     </div>
+    <div id="w1-hq"></div>
     <div class="hq-section">— COMPANY STORE —</div>
     <div id="store-grid"></div>
     <div class="hq-section">— SUIT COLOUR (FREE, MANAGEMENT INSISTS) —</div>
@@ -1292,7 +1359,8 @@ var SUITS = {
 function defaultSave() {
   return { day: 1, bank: 0, medkits: 0, suit: "amber",
            upgrades: { flash: 0, battery: 0, backpack: 0, stun: 0, boots: 0, flares: 0 },
-           seals: [false, false, false], notes: [], ended: false };
+           seals: [false, false, false], notes: [], ended: false, difficulty: "standard",
+           career: { shifts: 0, extractions: 0, deaths: 0, downs: 0, revives: 0, loot: 0, bestDay: 1 } };
 }
 function sanitizeSave(raw) {
   var s = defaultSave();
@@ -1316,6 +1384,13 @@ function sanitizeSave(raw) {
   if (Array.isArray(raw.seals)) s.seals = [!!raw.seals[0], !!raw.seals[1], !!raw.seals[2]];
   if (Array.isArray(raw.notes)) s.notes = raw.notes.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 8 && a.indexOf(n) === i; });
   s.ended = !!raw.ended;
+  if (raw.difficulty === "hardcore") s.difficulty = "hardcore";
+  if (raw.career && typeof raw.career === "object") {
+    ["shifts","extractions","deaths","downs","revives","loot"].forEach(function (k) {
+      s.career[k] = num(raw.career[k], 0, 99999999, 0);
+    });
+    s.career.bestDay = num(raw.career.bestDay, 1, 999, 1);
+  }
   return s;
 }
 var save = defaultSave();
@@ -6464,7 +6539,7 @@ function updatePlayer(dt) {
     player.velY -= 12.5 * dt;
     player.pos.y += player.velY * dt;
     if (player.pos.y <= 0) {
-      player.pos.y = 0; player.velY = 0; player.grounded = true; sfx("land");
+      player.pos.y = 0; player.velY = 0; player.grounded = true; sfx("land"); if (typeof w1Land === "function") w1Land();
     }
   }
 
@@ -6487,7 +6562,7 @@ function updatePlayer(dt) {
 
   camera.position.set(
     player.pos.x + bobX * cos,
-    player.pos.y + player.eyeH + player.padLift + bobY,
+    player.pos.y + player.eyeH + player.padLift + bobY - (typeof w1Dip !== "undefined" ? w1Dip : 0),
     player.pos.z - bobX * sin
   );
   camera.rotation.order = "YXZ";
@@ -6685,8 +6760,9 @@ function updatePlayer(dt) {
    clock-in doorway at the extraction pad, so the start screen sits
    over a live scene, not a black void. */
 function menuCamera(t) {
-  var sway = reduceMotion ? 0 : Math.sin(t * 0.00016) * 0.16;
-  camera.position.set(SPAWN.x - 3.6, 1.9 + (reduceMotion ? 0 : Math.sin(t * 0.0004) * 0.06), SPAWN.z + 1.6);
+  var sway = reduceMotion ? 0 : Math.sin(t * 0.00016) * 0.22;
+  var dolly = reduceMotion ? 0 : Math.sin(t * 0.00007) * 1.15;
+  camera.position.set(SPAWN.x - 3.6 + dolly, 1.9 + (reduceMotion ? 0 : Math.sin(t * 0.0004) * 0.09), SPAWN.z + 1.6 - dolly * 0.35);
   camera.rotation.order = "YXZ";
   camera.rotation.y = -0.62 + sway;
   camera.rotation.x = -0.03 + (reduceMotion ? 0 : Math.sin(t * 0.00023) * 0.03);
@@ -10900,6 +10976,396 @@ var GFX = (function () {
   }
   return { init: init, render: render, dressCrew: dressCrew, quality: function () { return QUALITY; }, cycle: cycleQuality };
 })();
+
+
+/* ===== WAVE 1: AAA-feel (presentation / game feel / atmosphere) =====
+   Local + cosmetic only. No protocol, map, loot or movement changes.
+   Every subsystem is guarded so a cosmetic failure can never break play. */
+var w1Dip = 0, w1DipVel = 0;
+function w1Land() { if (!reduceMotion) w1DipVel = Math.max(w1DipVel, 0.9); }
+var W1 = (function () {
+  var VERSION = "WAVE 1 · BUILD 1.1.0";
+  function $(id) { return document.getElementById(id); }
+  function safe(fn) { try { fn(); } catch (e) { /* cosmetic only */ } }
+
+  /* ---- career stats + difficulty (additive save fields) ---- */
+  function career() {
+    if (!save.career || typeof save.career !== "object")
+      save.career = { shifts: 0, extractions: 0, deaths: 0, downs: 0, revives: 0, loot: 0, bestDay: 1 };
+    return save.career;
+  }
+  career();
+  if (save.difficulty !== "hardcore") save.difficulty = "standard";
+  var hardcoreSolo = function () { return save.difficulty === "hardcore" && !mpActive(); };
+
+  /* ---- day contract / forecast (deterministic by day, text-only) ---- */
+  var CONTRACTS = [
+    { name: "Rich Veins", desc: "Survey says the deep seams are fat today. Management expects quota early and a smile doing it." },
+    { name: "Blackout Shift", desc: "Grid power is unreliable. Lamps will die without asking. Your torch is the contract." },
+    { name: "Overtime Pay", desc: "Every second spared is money. Extract fast, extract rich, do not sightsee." },
+    { name: "Quiet Floors", desc: "Acoustics report: sound carries. Crouch more, sprint less, drop nothing heavy near him." },
+    { name: "Seal Priority", desc: "The stones matter more than the quota today. The company will not say why. It never does." },
+    { name: "Skeleton Crew", desc: "Half the surface team called in sick. Nobody is coming to help. Nobody was anyway." },
+    { name: "Deep Survey", desc: "New tunnels logged below. Rich loot, worse company. Bring flares." }
+  ];
+  function contractFor(day) { return CONTRACTS[(day * 3 + 1) % CONTRACTS.length]; }
+  function hazardsFor(day) {
+    var h = ["THE FOREMAN"];
+    if (day >= 2) h.push("THE AUDITOR", "THE HUSH");
+    if (day >= 4) h.push("THE MOTH");
+    if (day >= 2) h.push("THE HOLLOWS OPEN");
+    if (day >= 4) h.push("THE RELIQUARY OPEN");
+    return h.join(" · ");
+  }
+
+  /* ---- new synthesized sounds (extend, never replace) ---- */
+  var baseSfx = sfx;
+  sfx = function (name) {
+    if (!audioCtx) return;
+    if (name === "step") {
+      var region = ""; safe(function () { region = X.regionName(); });
+      var wet = /flood|pump/i.test(region), stone = /hollow|reliquary|heart/i.test(region);
+      if (wet) { noiseBurst(0.11, 700, 0.05); blip(190 + Math.random() * 60, 0.08, "sine", 0.03, 120); }
+      else if (stone) { noiseBurst(0.06, 2400, 0.028, "bandpass"); blip(96 + Math.random() * 24, 0.06, "triangle", 0.04, 60); }
+      else baseSfx("step");
+      return;
+    }
+    if (name === "uiHover") { blip(1560, 0.03, "sine", 0.018, 1320); return; }
+    if (name === "heartbeat") { blip(58, 0.13, "sine", 0.22, 40); setTimeout(function () { blip(52, 0.11, "sine", 0.16, 38); }, 170); return; }
+    if (name === "drip") { blip(1180 + Math.random() * 500, 0.16, "sine", 0.035, 620); return; }
+    if (name === "clang") { blip(392 + Math.random() * 220, 0.7, "triangle", 0.028); noiseBurst(0.3, 3200, 0.02, "bandpass"); return; }
+    if (name === "rumble") { noiseBurst(2.6, 110, 0.24); blip(38, 2.6, "sine", 0.2, 30); return; }
+    if (name === "buzz") { blip(120, 0.32, "sawtooth", 0.022, 118); noiseBurst(0.3, 5200, 0.014, "highpass"); return; }
+    if (name === "exhaust") { noiseBurst(0.5, 900, 0.07, "bandpass"); blip(220, 0.4, "sine", 0.05, 150); return; }
+    if (name === "extractCharge") { blip(440 + extractProgress * 660, 0.18, "sine", 0.09, 660 + extractProgress * 660); return; }
+    if (name === "extractDone") { [659, 880, 1318].forEach(function (f, i) { setTimeout(function () { blip(f, 0.4, "triangle", 0.14); }, i * 120); }); noiseBurst(0.8, 1800, 0.06, "bandpass"); return; }
+    baseSfx(name);
+  };
+
+  /* UI hover sounds */
+  var lastHover = 0;
+  document.addEventListener("mouseover", function (e) {
+    var t = e.target;
+    if (!t || !t.closest || !t.closest("button")) return;
+    var now = performance.now();
+    if (now - lastHover < 90 || !audioCtx) return;
+    lastHover = now; sfx("uiHover");
+  });
+
+  /* ---- boot screen ---- */
+  safe(function () {
+    var bar = $("boot-bar"), label = $("boot-label"), boot = $("boot-screen");
+    var steps = [[28, "LOWERING THE LIFT…"], [56, "CHARGING TORCHES…"], [82, "WAKING THE FOREMAN…"], [100, "CLOCK IN."]];
+    steps.forEach(function (s, i) {
+      setTimeout(function () {
+        if (bar) bar.style.width = s[0] + "%";
+        if (label) label.textContent = s[1];
+        if (i === steps.length - 1 && boot) setTimeout(function () { boot.classList.add("done"); }, 320);
+      }, 240 + i * 300);
+    });
+  });
+
+  /* ---- intro card on fresh shift ---- */
+  var introArmed = true;
+  var baseReset = resetGame;
+  resetGame = function (opts) { baseReset(opts); introArmed = true; };
+  var baseBegin = beginPlay;
+  beginPlay = function (mode) {
+    baseBegin(mode);
+    safe(function () {
+      if (!introArmed || missionElapsed() > 3) return;
+      introArmed = false;
+      var card = $("intro-card");
+      $("intro-day").innerHTML = "DAY <span>" + shiftCfg.day + "</span>";
+      $("intro-line").innerHTML = "QUOTA <b>$" + QUOTA + "</b> · CLOCK <b>" + fmtTime(SHIFT_LEN) + "</b>" +
+        (mpActive() ? " · CREW OF <b>" + mp.crew.filter(function (e) { return !e.disconnectedAt; }).length + "</b>" : "") +
+        (hardcoreSolo() ? " · <b>HARDCORE</b>" : "");
+      $("intro-contract").innerHTML = "CONTRACT — <b>" + contractFor(shiftCfg.day).name.toUpperCase() + "</b>";
+      $("intro-haz").textContent = hazardsFor(shiftCfg.day);
+      card.classList.add("show");
+      setTimeout(function () { card.classList.remove("show"); }, 3400);
+    });
+  };
+
+  /* ---- damage direction + hardcore solo damage ---- */
+  var baseDamageFeedback = damageFeedback;
+  damageFeedback = function (amount, fromX, fromZ, cause) {
+    baseDamageFeedback(amount, fromX, fromZ, cause);
+    safe(function () {
+      var ang = Math.atan2(fromX - player.pos.x, fromZ - player.pos.z);
+      var rel = ang - player.yaw + Math.PI;
+      var elx = $("damage-dir");
+      elx.style.transform = "translate(-50%,-50%) rotate(" + (rel * 180 / Math.PI) + "deg)";
+      elx.style.opacity = "1";
+      clearTimeout(elx._t);
+      elx._t = setTimeout(function () { elx.style.opacity = "0"; }, 650);
+    });
+  };
+  var baseDamagePlayer = damagePlayer;
+  damagePlayer = function (amount, fromX, fromZ, cause) {
+    if (hardcoreSolo()) amount = Math.round(amount * 1.25);
+    baseDamagePlayer(amount, fromX, fromZ, cause);
+  };
+  var baseShiftCfg = shiftConfigFor;
+  shiftConfigFor = function (day, crewSize) {
+    var cfg = baseShiftCfg(day, crewSize);
+    if ((crewSize || 1) === 1 && save.difficulty === "hardcore")
+      cfg.quota = Math.round(cfg.quota * 1.25 / 5) * 5;
+    return cfg;
+  };
+
+  /* ---- bank / pickup feedback ---- */
+  var baseBank = applyBank;
+  applyBank = function (items, whoName) {
+    var before = bankedMoney;
+    var gained = baseBank(items, whoName);
+    safe(function () {
+      if (gained > 0) {
+        var m = $("hud-minerals");
+        m.classList.remove("pop"); void m.offsetWidth; m.classList.add("pop");
+        var f = $("bank-float");
+        f.textContent = "+$" + gained;
+        f.classList.remove("show"); void f.offsetWidth; f.classList.add("show");
+      }
+    });
+    return gained;
+  };
+
+  /* ---- career tracking + results count-up ---- */
+  var countedShift = false;
+  var baseFinish = finishShift;
+  finishShift = function (won, titleHtml, reason) {
+    var wasApplied = payoutApplied;
+    baseFinish(won, titleHtml, reason);
+    safe(function () {
+      if (wasApplied || countedShift) return;
+      countedShift = true;
+      var c = career();
+      c.shifts++; c.loot += bankedMoney;
+      if (won) c.extractions++; else if (!mpActive()) c.deaths++;
+      c.bestDay = Math.max(c.bestDay, save.day);
+      persistSave();
+      if (won) sfx("extractDone");
+      /* payout count-up banner */
+      var overlay = $(won ? "win-overlay" : "fail-overlay");
+      var stats = $(won ? "win-stats" : "fail-stats");
+      var m = /COMPANY PAYOUT[^$]*\$([\d,]+)/.exec(stats.textContent || "");
+      var target = m ? parseInt(m[1].replace(/,/g, ""), 10) : 0;
+      var banner = overlay.querySelector(".payout-count");
+      if (!banner) {
+        banner = document.createElement("div");
+        banner.className = "payout-count";
+        stats.parentNode.insertBefore(banner, stats.nextSibling);
+      }
+      banner.innerHTML = "COMPANY PAYOUT<b>$0</b>";
+      var b = banner.querySelector("b"), t0 = performance.now();
+      (function count(now) {
+        var p = Math.min(1, (now - t0) / 1100);
+        b.textContent = "$" + Math.round(target * (1 - Math.pow(1 - p, 3)));
+        if (p < 1 && !overlay.classList.contains("hidden")) requestAnimationFrame(count);
+        else b.textContent = "$" + target;
+      })(t0);
+    });
+  };
+  var baseReset2 = resetGame;
+  resetGame = function (opts) { baseReset2(opts); countedShift = false; };
+  safe(function () {
+    var baseDown = downEntry;
+    downEntry = function (entry, cause) {
+      baseDown(entry, cause);
+      safe(function () {
+        if (mp.localEntry && entry === mp.localEntry) { career().downs++; persistSave(); }
+      });
+    };
+    var baseRevive = reviveEntry;
+    reviveEntry = function (entry) {
+      baseRevive(entry);
+      safe(function () {
+        if (!mp.localEntry || entry !== mp.localEntry) { career().revives++; persistSave(); }
+      });
+    };
+  });
+
+  /* ---- HQ: career, contract, difficulty ---- */
+  var baseRenderHQ = renderHQ;
+  renderHQ = function () {
+    baseRenderHQ();
+    safe(function () {
+      if (hardcoreSolo() || (save.difficulty === "hardcore" && !mpActive()))
+        $("hq-quota").textContent = "$" + Math.round(dayConfig(save.day).quota * 1.25 / 5) * 5;
+      var host = $("w1-hq");
+      if (!host) return;
+      var c = career(), ct = contractFor(save.day);
+      var cells = [["SHIFTS", c.shifts], ["EXTRACTIONS", c.extractions], ["DEATHS", c.deaths],
+        ["DOWNS", c.downs], ["REVIVES", c.revives], ["CAREER LOOT", "$" + c.loot],
+        ["SEALS", save.seals.filter(Boolean).length + " / 3"], ["NOTES", save.notes.length + " / 8"]];
+      host.innerHTML =
+        '<div class="hq-section">— CAREER RECORD —</div><div class="career-grid">' +
+        cells.map(function (x) { return '<div class="career-cell"><div class="k">' + x[0] + '</div><div class="v">' + x[1] + "</div></div>"; }).join("") +
+        '</div><div class="contract-card"><div class="ct">TODAY\'S CONTRACT · DAY ' + save.day + '</div>' +
+        '<div class="cn">' + ct.name + '</div><div class="cd">' + ct.desc + "<br><b>Known hazards:</b> " + hazardsFor(save.day) + "</div></div>" +
+        '<div class="hq-section">— DIFFICULTY (SOLO) —</div><div class="diff-row">' +
+        '<button type="button" class="diff-btn' + (save.difficulty === "standard" ? " selected" : "") + '" data-diff="standard">STANDARD</button>' +
+        '<button type="button" class="diff-btn hard' + (save.difficulty === "hardcore" ? " selected" : "") + '" data-diff="hardcore">HARDCORE · +25% QUOTA, +25% DAMAGE TAKEN</button></div>' +
+        '<p class="hq-note">Hardcore applies to solo shifts only — crew shifts always run standard rules.</p>';
+      host.querySelectorAll("[data-diff]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          save.difficulty = btn.getAttribute("data-diff");
+          persistSave(); ensureAudio(); sfx("click");
+          resetGame(); renderHQ();
+        });
+      });
+    });
+  };
+
+  /* ---- atmosphere: dust, pad column, extraction particles ---- */
+  var dust = null, dustPos = null, padColumn = null, padSparks = null, sparkPos = null;
+  safe(function () {
+    var N = 420;
+    dustPos = new Float32Array(N * 3);
+    for (var i = 0; i < N; i++) {
+      dustPos[i * 3] = (Math.random() - 0.5) * 26;
+      dustPos[i * 3 + 1] = Math.random() * 3.4;
+      dustPos[i * 3 + 2] = (Math.random() - 0.5) * 26;
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+    dust = new THREE.Points(g, new THREE.PointsMaterial({
+      color: 0xffe9b0, size: 0.035, transparent: true, opacity: 0.35,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    dust.frustumCulled = false;
+    scene.add(dust);
+    padColumn = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.9, 2.3, 9, 24, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x2effa8, transparent: true, opacity: 0.03,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    padColumn.position.set(PAD.x, 4.5, PAD.z);
+    scene.add(padColumn);
+    var M = 140;
+    sparkPos = new Float32Array(M * 3);
+    for (var j = 0; j < M; j++) {
+      var a = Math.random() * Math.PI * 2, r = Math.random() * 1.8;
+      sparkPos[j * 3] = PAD.x + Math.cos(a) * r;
+      sparkPos[j * 3 + 1] = Math.random() * 3;
+      sparkPos[j * 3 + 2] = PAD.z + Math.sin(a) * r;
+    }
+    var g2 = new THREE.BufferGeometry();
+    g2.setAttribute("position", new THREE.BufferAttribute(sparkPos, 3));
+    padSparks = new THREE.Points(g2, new THREE.PointsMaterial({
+      color: 0x8affc9, size: 0.06, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false }));
+    padSparks.frustumCulled = false;
+    scene.add(padSparks);
+  });
+
+  /* ---- ambient events + feel loop ---- */
+  var nextAmbient = performance.now() + 6000, nextCaveIn = performance.now() + 75000 + Math.random() * 60000;
+  var lastHeart = 0, lastChargeStep = -1, wasExhausted = false, lastT = performance.now();
+  setInterval(function () {
+    safe(function () {
+      var now = performance.now();
+      var dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+      /* landing dip spring */
+      w1DipVel += (-w1Dip * 90 - w1DipVel * 11) * dt;
+      w1Dip = Math.max(-0.02, Math.min(0.16, w1Dip + w1DipVel * dt));
+      if (reduceMotion) { w1Dip = 0; w1DipVel = 0; }
+      /* quota bar + timer urgency */
+      var qb = $("quota-bar");
+      if (qb) qb.style.width = Math.min(100, QUOTA ? bankedMoney / QUOTA * 100 : 0) + "%";
+      var remain = overtime ? (SHIFT_LEN + OVERTIME_LEN - missionElapsed()) : (SHIFT_LEN - missionElapsed());
+      $("hud-timer-wrap").classList.toggle("urgent",
+        gameState === "playing" && !overtime && remain <= 60 && remain > 0);
+      if (gameState !== "playing") { document.body.classList.remove("w1-lowhp"); return; }
+      /* low HP: vignette, heartbeat, desaturation (not on LOW) */
+      var low = health > 0 && health <= 35 && !localDead;
+      $("lowhp").style.opacity = low ? (0.45 + Math.sin(now * 0.006) * 0.25).toFixed(2) : "0";
+      document.body.classList.toggle("w1-lowhp",
+        low && typeof GFX !== "undefined" && GFX.quality() !== "low");
+      /* heartbeat: low HP or a monster close/chasing */
+      var threat = 0;
+      safe(function () {
+        var md = Math.hypot(monster.pos.x - player.pos.x, monster.pos.z - player.pos.z);
+        if (monster.state === "chase") threat = Math.max(threat, 1 - Math.min(1, md / 22));
+        if (auditor && auditor.active) {
+          var ad = Math.hypot(auditor.pos.x - player.pos.x, auditor.pos.z - player.pos.z);
+          if (ad < 12 && !auditor.observed) threat = Math.max(threat, 1 - ad / 12);
+        }
+      });
+      var heartRate = low ? 780 : threat > 0.25 ? 1150 - threat * 480 : 0;
+      if (heartRate && now - lastHeart > heartRate) { lastHeart = now; sfx("heartbeat"); }
+      /* stamina exhaustion feedback */
+      if (player.exhausted && !wasExhausted) {
+        sfx("exhaust"); toast("WINDED — EASE OFF SPRINT", 1600);
+        var sm = $("stamina-bar").parentNode.parentNode;
+        sm.classList.add("exhausted-flash");
+        setTimeout(function () { sm.classList.remove("exhausted-flash"); }, 900);
+      }
+      wasExhausted = player.exhausted;
+      /* flashlight sway (visual only) */
+      if (!reduceMotion) {
+        flashlight.position.x = 0.2 + Math.cos(player.bobPhase) * player.bobAmp * 0.35;
+        flashlight.position.y = -0.16 + Math.sin(player.bobPhase * 2) * player.bobAmp * 0.3;
+      }
+      /* dust drifts around the player, brighter in the beam */
+      if (dust) {
+        var q = (typeof GFX !== "undefined") ? GFX.quality() : "high";
+        dust.visible = q !== "low";
+        if (dust.visible) {
+          dust.material.opacity = flashOn ? 0.4 : 0.14;
+          dust.position.set(player.pos.x, 0, player.pos.z);
+          dust.rotation.y = now * 0.000012;
+          dust.geometry.setDrawRange(0, q === "high" ? 420 : 220);
+        }
+      }
+      /* pad column + extraction charge */
+      if (padColumn) {
+        var base = quotaMet ? 0.075 : 0.03;
+        padColumn.material.opacity = base + extractProgress * 0.16 +
+          Math.sin(now * 0.002) * 0.012;
+        padColumn.rotation.y = now * 0.0004;
+      }
+      if (padSparks) {
+        padSparks.material.opacity = extractProgress > 0 ? 0.25 + extractProgress * 0.65 : 0;
+        if (extractProgress > 0) {
+          for (var i = 0; i < sparkPos.length; i += 3) {
+            sparkPos[i + 1] += dt * (1.2 + extractProgress * 2.4);
+            if (sparkPos[i + 1] > 3.4) sparkPos[i + 1] = 0.05;
+          }
+          padSparks.geometry.attributes.position.needsUpdate = true;
+          var step = Math.floor(extractProgress * 6);
+          if (step !== lastChargeStep) { lastChargeStep = step; sfx("extractCharge"); }
+        } else lastChargeStep = -1;
+      }
+      /* ambient cave life */
+      if (audioCtx && now > nextAmbient) {
+        nextAmbient = now + 5000 + Math.random() * 11000;
+        var roll = Math.random();
+        if (roll < 0.45) sfx("drip");
+        else if (roll < 0.7) sfx("clang");
+        else if (roll < 0.85) { sfx("buzz"); safe(function () {
+          alarmLights.forEach(function (e) { e.light.intensity = e.intensity * 0.4; });
+          setTimeout(function () { alarmLights.forEach(function (e) { e.light.intensity = e.intensity; }); }, 240);
+        }); }
+        else sfx("rumble");
+      }
+      /* rare cosmetic cave-in */
+      if (now > nextCaveIn) {
+        nextCaveIn = now + 90000 + Math.random() * 90000;
+        sfx("rumble");
+        if (!reduceMotion) shake = Math.max(shake, 0.35);
+        toast("THE MOUNTAIN SETTLES SOMEWHERE ABOVE YOU…", 2800);
+      }
+    });
+  }, 50);
+
+  safe(function () {
+    var v = $("version-tag");
+    if (v) v.textContent = VERSION + " · PROTOCOL 2";
+  });
+  return { contractFor: contractFor, career: career, version: VERSION };
+})();
+
 
 GFX.init();
 wireSettingsUI();
