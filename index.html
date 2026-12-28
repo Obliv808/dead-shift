@@ -711,7 +711,7 @@
       Loot does <b>not</b> glow — if your beam is not on it, you will walk past it. Batteries are blue when lit. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
-    <div class="version-tag" id="version-tag">WAVE 10 · BUILD 1.10.0 · PROTOCOL 3</div>
+    <div class="version-tag" id="version-tag">WAVE 11 · BUILD 1.11.0 · PROTOCOL 3</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -1361,9 +1361,9 @@ var SUITS = {
 };
 function defaultSave() {
   return { day: 1, bank: 0, medkits: 0, suit: "amber",
-           upgrades: { flash: 0, battery: 0, backpack: 0, stun: 0, boots: 0, flares: 0, sensor: 0, decoy: 0, medgel: 0 },
+           upgrades: { flash: 0, battery: 0, backpack: 0, stun: 0, boots: 0, flares: 0, sensor: 0, decoy: 0, medgel: 0, uv: 0 },
            seals: [false, false, false], notes: [], ended: false, difficulty: "standard",
-           xp: 0, title: "", contracts: [], map: "quarry", stationNotes: [], derelictNotes: [], tutorialDone: false,
+           xp: 0, title: "", contracts: [], map: "quarry", stationNotes: [], derelictNotes: [], glassNotes: [], tutorialDone: false,
            sightings: {}, endedAck: false,
            career: { shifts: 0, extractions: 0, deaths: 0, downs: 0, revives: 0, loot: 0, bestDay: 1 },
            prestigeMode: "off", prestige: { station: 0, derelict: 0, badge: "" } };
@@ -1389,6 +1389,7 @@ function sanitizeSave(raw) {
     s.upgrades.sensor = num(raw.upgrades.sensor, 0, 1, 0);
     s.upgrades.decoy = num(raw.upgrades.decoy, 0, 2, 0);
     s.upgrades.medgel = num(raw.upgrades.medgel, 0, 3, 0);
+    s.upgrades.uv = num(raw.upgrades.uv, 0, 1, 0);
   }
   if (Array.isArray(raw.seals)) s.seals = [!!raw.seals[0], !!raw.seals[1], !!raw.seals[2]];
   if (Array.isArray(raw.notes)) s.notes = raw.notes.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 8 && a.indexOf(n) === i; });
@@ -1398,14 +1399,15 @@ function sanitizeSave(raw) {
   s.xp = num(raw.xp, 0, 99999999, 0);
   if (typeof raw.title === "string") s.title = raw.title.slice(0, 32);
   if (Array.isArray(raw.contracts)) s.contracts = raw.contracts.filter(function (c) { return typeof c === "string"; }).slice(0, 3);
-  if (raw.map === "station" || raw.map === "quarry" || raw.map === "derelict") s.map = raw.map;
+  if (raw.map === "station" || raw.map === "quarry" || raw.map === "derelict" || raw.map === "glass") s.map = raw.map;
   if (Array.isArray(raw.stationNotes)) s.stationNotes = raw.stationNotes.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 6 && a.indexOf(n) === i; });
   if (raw.sightings && typeof raw.sightings === "object") {
-    ["foreman","auditor","hush","moth","surgeon","static"].forEach(function (k) {
+    ["foreman","auditor","hush","moth","surgeon","static","tallyman"].forEach(function (k) {
       s.sightings[k] = num(raw.sightings[k], 0, 99999, 0);
     });
   }
   if (Array.isArray(raw.derelictNotes)) s.derelictNotes = raw.derelictNotes.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 6 && a.indexOf(n) === i; });
+  if (Array.isArray(raw.glassNotes)) s.glassNotes = raw.glassNotes.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 6 && a.indexOf(n) === i; });
   s.tutorialDone = !!raw.tutorialDone;
   if (raw.prestigeMode === "station" || raw.prestigeMode === "derelict") s.prestigeMode = raw.prestigeMode;
   if (raw.prestige && typeof raw.prestige === "object") {
@@ -5283,6 +5285,8 @@ function damageFeedback(amount, fromX, fromZ, cause) {
     toast("THE SURGEON CUT YOU (-" + amount + ") — HEAL UP, IT TRACKS THE WOUNDED!", 2600);
   } else if (cause === "static" && !localDowned) {
     toast("THE STATIC GOT THROUGH (-" + amount + ") — KEEP EYES ON IT!", 2600);
+  } else if (cause === "tallyman" && !localDowned) {
+    toast("THE TALLYMAN COLLECTED (-" + amount + ") — IT ONLY WANTS WHAT YOU CARRY!", 2600);
   } else if (cause === "auditor" && !localDowned) {
     toast("IT STRUCK FROM BEHIND (-" + amount + ") — TURN AND KEEP YOUR EYES ON IT!", 2600);
   } else if (cause !== "steam" && !localDowned && health > 0) {
@@ -5319,6 +5323,9 @@ function damagePlayer(amount, fromX, fromZ, cause) {
     } else if (cause === "static") {
       failGame("Lost <span class='bad'>in the static</span>",
         "Nobody was watching. That is all it ever needed.");
+    } else if (cause === "tallyman") {
+      failGame("The Tallyman <span class='bad'>balanced the books</span>",
+        "It never wanted you. It wanted the total. Drop the loot next time.");
     } else if (cause === "steam") {
       failGame("Scalded <span class='bad'>on shift</span>",
         "The vents hiss before they blast. The incident report writes itself.");
@@ -11178,6 +11185,10 @@ var W1 = (function () {
     var h = ["THE FOREMAN"];
     if (day >= 2) h.push("THE AUDITOR", "THE HUSH");
     if (day >= 4) h.push("THE MOTH");
+    var _m = "quarry";
+    safe(function () { _m = (window.DeadShiftW3 && DeadShiftW3.currentMap()) || save.map || "quarry"; });
+    var _tallyDay = _m === "glass" ? 2 : _m === "derelict" ? 5 : _m === "station" ? 6 : 8;
+    if (day >= _tallyDay) h.push("THE TALLYMAN (COUNTS YOUR LOOT)");
     if (day >= 2) h.push("THE HOLLOWS OPEN");
     if (day >= 4) h.push("THE RELIQUARY OPEN");
     return h.join(" · ");
@@ -12014,6 +12025,10 @@ var W2 = (function () {
         if (b && b.active) pts.push({ name: b.name.replace("THE ", ""), x: b.pos.x, z: b.pos.z });
       });
     });
+    safe(function () {   /* Tallyman: sensor sees it only while moving */
+      var p = window.DeadShiftW11MON && DeadShiftW11MON.sensorPoint();
+      if (p) pts.push(p);
+    });
     return pts;
   }
   function toggleSensor() {
@@ -12833,6 +12848,700 @@ resetGame();   // sets day quota/clock, gear charges, loot values from the save
 refreshStartProgress();
 
 /* =====================================================================
+   DEAD SHIFT · WAVE 11 · MODULE A — 4TH MAP: THE GLASS DEEP
+   Protocol 3 unchanged. Additive only: cfg.mapId "glass",
+   save.map "glass", save.glassNotes []. No seal/finale interference:
+   finale still forces "quarry" (W3 shiftConfigFor wrap), seal/heart
+   pickups stay hidden on alt maps (W3 resetGame wrap, isAltMap()).
+
+   IDENTITY CHOICE — polar ice mine, over flooded mine / company vault:
+   - Flooded mine duplicates Quarry (mine + flooded pump room) and the
+     Derelict/Station flooded decks; water is already three maps' verb.
+   - Company vault duplicates the Derelict sealed vault + Reliquary and
+     Station's sterile interior; it would read as a reskin.
+   - Ice is the only unused palette/verb: pitch-black + flashlight cone
+     on specular ice (glints, no loot glow), cracking-ice sound fiction
+     for the Hush, a frozen crew, meltwater instead of floodwater.
+     Warm rock (Quarry) / sterile cyan (Station) / rust (Derelict) /
+     white-blue glass (Glass Deep) — readable in one flashlight sweep.
+
+   INTEGRATION (see w11-map-notes.md for exact anchors/patches):
+   Paste inside the main IIFE. Data + validate() need no closure vars.
+   buildGlass(ctx) takes an explicit ctx so it can be pasted inside W3
+   (after DERELICT_LOOT, ~line 13459) where sharedColliders / smat /
+   panelTexture / DOORS live, OR called from W3 with those passed in.
+   Standalone (node --check / no THREE): exports data only, builds
+   nothing. No personal data. Movement untouched.
+   ===================================================================== */
+var W11MAP = (function () {
+  "use strict";
+  var VERSION = "WAVE 11 · BUILD 1.11.0 · PROTOCOL 3";
+  var ID = "glass";
+
+  /* ---------------- picker / economy ----------------
+     Hazard VI, payout x1.35 (> Derelict x1.25), quota +15%
+     (Derelict +10%, Station +5% — same +5pt ladder). Existing cap
+     payoutMult = min(2.5, ...) in W3 shiftConfigFor still applies. */
+  var PICKER = {
+    id: ID, name: "The Glass Deep", tag: "THE GLASS DEEP",
+    desc: "A polar ice mine: frozen falls, a black-ice lake, the crew " +
+          "still in the walls. +35% payout, +15% quota. Everything " +
+          "hunts here, and the ice reports every step.",
+    payout: 1.35, quotaMult: 1.15, hazard: "VI"
+  };
+  /* W7 DEST entry (ship nav console + window/hologram planet skin).
+     planetTexture(color) + setPlanet() need only `color`; css is the
+     picker orb. White-blue world, dark polar cap banding comes free
+     from planetTexture's latitude bands. */
+  var DEST = {
+    id: ID, name: "THE GLASS DEEP", sub: "KEPLER-9 · POLAR ICE MINE",
+    hazard: "VI", payout: "×1.35", quota: "+15%",
+    color: 0xbfe3ee,
+    css: "radial-gradient(circle at 35% 32%,#ffffff,#bfe3ee 42%,#5e93a8 74%,#16303c)",
+    desc: "Frozen falls and a black-ice lake. The Hush hears the ice " +
+          "crack; the Static waits in the white. Full roster by Day 5."
+  };
+
+  /* ---------------- pitch-black palette (W8ENV PALETTES entry) ----
+     Darker than Station (hemiI .015/ambI .010): hemi ~0.01, amb
+     below it. Fog/bg pure black like every map. Ice reads only via
+     flashlight specular (low-roughness ice material in buildGlass)
+     and 9 sparse lamps (Derelict has 13). Loot does not glow. */
+  var PALETTE = { fog: 0x000000, density: 0.060, bg: 0x000000,
+                  hemi: 0x9fc8d8, hemiI: 0.010, amb: 0x2a3d46, ambI: 0.007,
+                  exposure: 0.97 };
+  /* W3 applyMap() inline palette branch values (it sets colours only;
+     W8ENV applyPalette owns intensities — keep both in sync). */
+  var APPLYMAP_PALETTE = { density: 0.060, hemi: 0x6e93a4, amb: 0x24333c };
+
+  /* ---------------- grid: 58x23, same anchors as Quarry/Station/
+     Derelict so every system keeps working: spawn room cols11-16
+     rows19-21 + doorway 13-14,18; pad hall 11-16,14-17 (PAD 13,15);
+     gate cols21-22 row6 (GATE), switch 20,17 (SWITCH_POS), shortcut
+     cols25-26 rows2-3 + lever 28,1, DOORS 37,9.5 / 37,15.5 /
+     47,2.5 / 47,9.5 / 52.5,14, steam vents 32,16 / 32,9 / 30,3,
+     event props breaker 24,14 / alarm 24,10 / override 10,2 /
+     comms 10,9 / valve 32,16. Distinct layout on that skeleton:
+     - central CREVASSE RING: ice core blocks 12-13,9-10, route loops
+       around it (no other map blocks its centre);
+     - diagonal melt-channel pillars east, ice-pillar cluster on the
+       frozen lake west, offset icefall pillars in the wing;
+     - 1-wide ice-crawl bypass col6 rows5-7 (west shaft <-> NW dig)
+       and a north spur col18 rows5-9 off the east chamber;
+     - deep/vault west mouth sealed (19,2-3 blocked) exactly like
+       Quarry, so the gate + shortcut economy is unchanged.
+     Validated by validate() below: all anchors floor + reachable,
+     every W8EVT cave-in site keeps an alternate route, no orphan
+     floor tiles. Nav: applyMap copies rows into `grid`, colliders
+     into `colliders`, then rebuildNav() — no nav code changes. */
+  var GRID = [
+    "##########################################################",
+    "#......###..#...###......###......#.###........##........#",
+    "#.#................##........#......###.#.............#..#",
+    "#....#........#....#...#........#...###.....#......#.....#",
+    "#......###......###......###........###........##........#",
+    "###..#.#####..####.##..#######..#..######..######........#",
+    "###..#.#####..####.##..#######..#..######..######........#",
+    "###..#.#####..####.##..#######..#..###.......#######..####",
+    "#......###......##.......###.......###.......#######..####",
+    "#..#........##......#..#................#................#",
+    "#...#.......##........#......#.........................#.#",
+    "#........#......#........###........##.....#.####..#.....#",
+    "###..##..###..###..##..#######..#..###.......####........#",
+    "###..##..###..###..##..#######..#..########..####........#",
+    "#........##..............###........#######..#######..####",
+    "#.#.................#........#.#...............#####..####",
+    "#.....#................#..........#............##........#",
+    "#.......###......##......###........###..#.....##........#",
+    "#############..########################......#.##.#......#",
+    "###########......######################........##......#.#",
+    "###########......######################........##........#",
+    "###########......################################........#",
+    "##########################################################"
+  ];
+
+  /* ---------------- loot (same pools/counts as Station/Derelict:
+     outside 12 / deep 3 / wing 5 / hollow 6 / reliq 5, pickups 16).
+     Region names map onto existing gating: hollow = THE THAW
+     (Day 2 doors), reliq = DEEP FREEZE (Day 4 doors). No seal loot:
+     seal/heart pickups are hidden on alt maps by existing W3 code. */
+  var LOOT = {
+    outside: [
+      { c: 1, r: 1, dx: 0.2, dz: 0.2, tier: 3 }, { c: 15, r: 3, dx: 0, dz: 0, tier: 3 },
+      { c: 20, r: 8, dx: 0.2, dz: 0.4, tier: 3 }, { c: 2, r: 11, dx: 0, dz: 0.3, tier: 3 },
+      { c: 11, r: 10, dx: -0.3, dz: -0.6, tier: 2 }, { c: 24, r: 11, dx: -0.4, dz: 0.2, tier: 2 },
+      { c: 3, r: 6, dx: 0, dz: 0, tier: 2 }, { c: 8, r: 2, dx: 0, dz: 0.3, tier: 2 },
+      { c: 21, r: 14, dx: 0, dz: -0.3, tier: 2 }, { c: 4, r: 17, dx: 0, dz: 0.4, tier: 1 },
+      { c: 17, r: 15, dx: 0, dz: 0, tier: 1 }, { c: 5, r: 16, dx: 0, dz: 0, tier: 1 }
+    ],
+    deep: [{ c: 24, r: 2, dx: -0.2, dz: 0 }, { c: 20, r: 3, dx: 0.3, dz: 0.3 },
+           { c: 22, r: 4, dx: 0, dz: 0 }],
+    wing: [
+      { c: 34, r: 2, dx: -0.2, dz: 0.3, tier: 3 }, { c: 29, r: 16, dx: 0, dz: -0.3, tier: 3 },
+      { c: 35, r: 10, dx: -0.3, dz: 0, tier: 2 }, { c: 30, r: 6, dx: 0.3, dz: 0, tier: 2 },
+      { c: 34, r: 14, dx: 0.3, dz: -0.3, tier: 1 }
+    ],
+    hollow: [[40, 3], [45, 2], [39, 10], [44, 17], [40, 19], [46, 16]],
+    reliq: [[50, 2], [55, 5], [50, 12], [54, 10], [49, 4]]
+  };
+  var LOOT_NAMES = { mineral: "Glacier Core Sample", scrap: "Frozen Scrap",
+    artifact: "First-Ice Relic", core: "Cryo Core", ingot: "Cold-Forged Alloy",
+    glowcap: "Ice Pearl", idol: "Whiteout Idol" };
+  var PICKUPS = [[2, 11], [23, 14], [11, 3], [6, 15], [10, 11], [19, 10],
+    [17, 2], [33, 16], [29, 9], [23, 8], [44, 8], [40, 18], [39, 4],
+    [50, 11], [55, 2], [56, 12]];
+
+  /* ---------------- field notes (6, STATION_NOTES shape {t,at,b};
+     at = tile coords here, integrator maps via P(c,r) like W3 does).
+     save.glassNotes[] mirrors stationNotes/derelictNotes. */
+  var NOTES = [
+    { t: "Intake log, ice dock", c: 2, r: 16,
+      b: "We cut coolant ice for the company and the company cuts our " +
+         "names off the manifest when we stop answering. Both jobs " +
+         "are done with the same saw." },
+    { t: "Lake survey, west chamber", c: 3, r: 11,
+      b: "Black ice, forty metres down to water that has never seen " +
+         "light. Something knocks from underneath in threes. We knock " +
+         "back twice. Nobody remembers agreeing to that." },
+    { t: "Thermal plant rota", c: 21, r: 15,
+      b: "Vents hiss before they blow, same as the Quarry. Here the " +
+         "steam freezes on your suit and cracks when you move. The " +
+         "blind thing follows the cracking. Walk warm or walk slow." },
+    { t: "Frozen falls, north chamber", c: 12, r: 2,
+      b: "The falls froze mid-drop the night the signal stopped. " +
+         "Three suits stand in the ice facing the wall. Count the " +
+         "suits on your way in. Count them again on your way out." },
+    { t: "Thaw pocket inventory", c: 41, r: 10,
+      b: "Day 2 clearance and the ice is already weeping. Whatever " +
+         "the company stored down here, they stored it cold on " +
+         "purpose. Cold is a lock. We are the ones picking it." },
+    { t: "Last entry, deep freeze", c: 52, r: 12,
+      b: "The first ice is older than the planet's weather. It is " +
+         "not a stone and it does not seal anything. It just " +
+         "remembers being an ocean, and it is teaching the walls." }
+  ];
+
+  /* ---------------- landmarks (3) + storytelling ------------------ */
+  var LANDMARKS = [
+    { name: "Frozen Falls (north chamber)", c: 13, r: 1,
+      story: "Waterfall frozen mid-drop; three empty suits in the ice " +
+             "facing the wall. Static country — sightlines break here." },
+    { name: "The Listening Lake (west chamber)", c: 3, r: 10,
+      story: "Black-ice disc with radial cracks and a dropped, dead " +
+             "torch at its centre. Knock marks under the surface." },
+    { name: "The First Ice (deep freeze)", c: 52, r: 19,
+      story: "A clear monolith where the Heart would be. Visual only — " +
+             "no seal, no finale trigger, nothing to take but loot " +
+             "around it. It hums at the reactor's pitch." }
+  ];
+
+  /* ---------------- secret area (W8ENV SECRETS shape) -------------
+     "THE THAW POCKET": false ice wall in the NW dig site. Cues, in
+     W8ENV's established language: cue sign ("THAW POCKET / STORES: —"),
+     floor scratches trailing to the panel, wall gouges, and a cold
+     light-leak seam (pale cyan, the only cold leak of the four maps).
+     Cache: artifact 240 (Hazard VI premium over the usual 200) +
+     battery — flashlight food, the map's real currency.
+     Factory because panel/partitions need tileX/tileZ. Integrator:
+     push secretDef(tileX, tileZ) into W8ENV SECRETS, add "glass" to
+     MAP_IDS / groups / ownColliders / PALETTES, and give buildSecret
+     a glass wallMat/trimMat branch (see notes). Panel kind "ice":
+     buildSecret's else-branch (hatch wheel) is wrong for ice — add
+     an "ice" slab branch or reuse "rock" kind for zero-code-change
+     (timber braces read as shoring; acceptable fallback). */
+  function secretDef(tileX, tileZ) {
+    return {
+      id: "glass-thaw-pocket", map: ID,
+      title: "THE THAW POCKET",
+      prompt: "Push the false ice — scratches, and meltwater weeping",
+      lore: "◆ SECRET — THAW POCKET: 'Kept the spare cells where the " +
+            "ice sweats. If you found this, your light was dying. " +
+            "Take them. — M.' A cache the cold never inventoried.",
+      panel: { x: tileX(2) + 1, z: tileZ(4), ry: Math.PI / 2,
+               slide: [0, 1.45], kind: "ice" },
+      approach: { x: tileX(3), z: tileZ(4), yaw: Math.PI / 2 },
+      partitions: [
+        { x: tileX(2) + 1, z: tileZ(3), w: 0.24, d: 2.0 },
+        { x: tileX(2) + 1, z: tileZ(4) - 0.82, w: 0.24, d: 0.36 },
+        { x: tileX(2) + 1, z: tileZ(4) + 0.82, w: 0.24, d: 0.36 },
+        { x: (tileX(1) + tileX(2)) / 2, z: tileZ(3) - 1, w: 4.0, d: 0.24 }
+      ],
+      panelCollider: { x: tileX(2) + 1, z: tileZ(4), hw: 0.16, hd: 0.68 },
+      loot: { type: "artifact", name: "Thaw Pocket Reserve", base: 240,
+              x: tileX(1) + 0.3, z: tileZ(4) },
+      pickups: [{ kind: "battery", x: tileX(2) - 0.3, z: tileZ(3) + 0.4 }],
+      cueSign: { main: "THAW POCKET", sub: "STORES: —",
+                 bg: "#0a1a20", fg: "#bfe3ee",
+                 x: tileX(2) + 1.16, y: 2.35, z: tileZ(3), ry: Math.PI / 2, w: 2.2 },
+      leakColor: 0x9fe8ff,
+      interior: { x: tileX(1) + 0.6, z: tileZ(3) + 0.6, color: 0x9fe8ff }
+      /* leak: integrator sets leak = M.leakCyan (W8ENV material) */
+    };
+  }
+
+  /* ---------------- monster roster forecast -----------------------
+     W3 rosterFor() shape: null = core default (Hush Day 2+, Moth
+     Day 4+). Glass is the full-house map: Hush (ice cracks report
+     footsteps), Static Day 3 (whiteout stillness), Moth Day 4
+     (your torch is the only warm thing), Surgeon Day 5 (blood on
+     snow). Foreman + Auditor are base roster on every map.
+     W7 forecast() glass branch must mirror this exactly. */
+  function rosterFor(day) {
+    return { surgeon: day >= 5, static: day >= 3, hush: null, moth: null };
+  }
+  function forecast(day) {
+    var list = ["Foreman"];
+    if (day >= 2) list.push("Auditor", "Hush");
+    if (day >= 3) list.push("Static");
+    if (day >= 4) list.push("Moth");
+    if (day >= 5) list.push("Surgeon");
+    return list.join(" · ");
+  }
+  /* Monster home anchors (tiles) for W3 resetNewMonsters glass
+     branch, mirroring the isDerelict() homes block. */
+  var MONSTER_HOMES = {
+    hush:   { c: 41, r: 15 },  /* the Thaw — meltwater carries sound */
+    moth:   { c: 12, r: 2 },   /* frozen falls, over the north chamber */
+    static: [{ c: 31, r: 9 }, { c: 11, r: 9 }, { c: 41, r: 9 }],
+    surgeon:{ c: 3, r: 15 }    /* cold stores, by the intake log */
+  };
+
+  /* ---------------- dynamic events compatibility (W8EVT) ----------
+     IDs, pool, schedule, props, flood rects and cave sites are all
+     shared-geometry and work unchanged (validate() proves the cave
+     sites). Only labels need a glass entry; event skins are
+     optional flavour — ids must NOT change (wire/snapshot compat).
+       cavein -> ICEQUAKE (icefall seals the cross-cut; dig = chip)
+       blackout -> unchanged (thermal plant breaker, southeast)
+       flood -> MELTWATER SURGE (same low rects: pump/SW/west)
+       alarm -> unchanged (klaxon; ice carries it further, fiction)
+       locked -> PAD ICE-LOCK (override in frozen falls / north)
+       gas -> THERMAL VENT OVERPRESSURE (valve in meltwater sump)
+       signal -> WHITEOUT STATIC (comms reset at crevasse ring)
+     Minimal patch: add `glass:` to each ZONES labels object.
+     Full patch: META strings branch on mapId() === "glass". */
+  var ZONE_LABELS = {
+    west: "FROZEN LAKE", east: "MELT CHANNEL", north: "FROZEN FALLS",
+    southeast: "THERMAL PLANT", southwest: "COLD STORES",
+    wing: "ICEFALL HALL", pump: "MELTWATER SUMP", central: "CREVASSE RING"
+  };
+  var EVENT_SKIN = {
+    cavein: "ICEQUAKE", blackout: "ELECTRICAL FAILURE",
+    flood: "MELTWATER SURGE", alarm: "ALARM TRIP",
+    locked: "PAD ICE-LOCK", gas: "THERMAL VENT OVERPRESSURE",
+    signal: "WHITEOUT STATIC"
+  };
+  /* Objective-line names (W3 updateObjective glass branch). */
+  var OBJECTIVE = {
+    gateRoom: "THERMAL PLANT", gateThing: "THERMAL POWER",
+    vault: "ICE VAULT", bestLoot: "NORTH-EAST", pad: "ICE DOCK"
+  };
+
+  /* ---------------- validation (pure, node-runnable) -------------- */
+  function validate() {
+    var COLS = 58, ROWS = 23, errs = [];
+    if (GRID.length !== ROWS) errs.push("rows=" + GRID.length);
+    GRID.forEach(function (row, r) {
+      if (row.length !== COLS) errs.push("row " + r + " len " + row.length);
+    });
+    function floor(c, r) {
+      return c >= 0 && r >= 0 && c < COLS && r < ROWS && GRID[r][c] === ".";
+    }
+    function reach(a, b, blocked) {
+      var seen = {}, q = [a]; seen[a[0] + "," + a[1]] = true;
+      while (q.length) {
+        var cur = q.shift();
+        if (cur[0] === b[0] && cur[1] === b[1]) return true;
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+          var nc = cur[0] + d[0], nr = cur[1] + d[1], k = nc + "," + nr;
+          if (!seen[k] && !(blocked && blocked[k]) && floor(nc, nr)) {
+            seen[k] = true; q.push([nc, nr]);
+          }
+        });
+      }
+      return false;
+    }
+    var anchors = { spawn: [13, 20], pad: [13, 15], switch: [20, 17],
+      lever: [28, 1], gateS: [21, 7], gateN: [21, 5], shortcutW: [24, 2],
+      shortcutE: [28, 2], ventPump: [32, 16], ventWing: [32, 9],
+      ventProc: [30, 3], breaker: [24, 14], alarm: [24, 10],
+      override: [10, 2], comms: [10, 9], valve: [32, 16],
+      doorThawW: [36, 9], doorThawE: [38, 9], doorThaw2W: [36, 15],
+      doorThaw2E: [39, 15], doorFreezeW: [46, 2], doorFreezeE: [49, 2],
+      doorFreeze2W: [44, 9], doorFreeze2E: [49, 9], heartS: [52, 15],
+      heartN: [52, 16] };
+    Object.keys(anchors).forEach(function (k) {
+      var a = anchors[k];
+      if (!floor(a[0], a[1])) errs.push("anchor " + k + " not floor");
+      else if (!reach([13, 20], a)) errs.push("anchor " + k + " unreachable");
+    });
+    /* W8EVT CAVE_SITES: alternate route + spawn->pad with site sealed */
+    [[8, 9], [16, 9], [9, 2], [9, 15], [26, 9]].forEach(function (s) {
+      var blocked = {}; blocked[s[0] + "," + s[1]] = true;
+      blocked[s[0] + "," + (s[1] + 1)] = true;
+      if (!reach([s[0] - 2, s[1]], [s[0] + 2, s[1]], blocked))
+        errs.push("cave site " + s + " has no alternate route");
+      if (!reach([13, 20], [13, 15], blocked))
+        errs.push("cave site " + s + " seals spawn->pad");
+    });
+    /* loot / pickups / notes / homes / landmarks on floor tiles */
+    function checkTile(c, r, what) {
+      if (!floor(c, r)) errs.push(what + " at " + c + "," + r + " not floor");
+    }
+    LOOT.outside.concat(LOOT.deep, LOOT.wing).forEach(function (s) {
+      checkTile(s.c, s.r, "loot");
+    });
+    LOOT.hollow.concat(LOOT.reliq, PICKUPS).forEach(function (s) {
+      checkTile(s[0], s[1], "loot/pickup");
+    });
+    NOTES.forEach(function (n) { checkTile(n.c, n.r, "note " + n.t); });
+    LANDMARKS.forEach(function (l) { checkTile(l.c, l.r, "landmark " + l.name); });
+    checkTile(MONSTER_HOMES.hush.c, MONSTER_HOMES.hush.r, "hush home");
+    checkTile(MONSTER_HOMES.moth.c, MONSTER_HOMES.moth.r, "moth home");
+    checkTile(MONSTER_HOMES.surgeon.c, MONSTER_HOMES.surgeon.r, "surgeon home");
+    MONSTER_HOMES.static.forEach(function (h) { checkTile(h.c, h.r, "static home"); });
+    /* secret pocket tiles must be floor (partitions carve it after) */
+    [[1, 3], [2, 3], [1, 4], [2, 4], [3, 4]].forEach(function (t) {
+      checkTile(t[0], t[1], "secret pocket");
+    });
+    /* no orphan floor */
+    var seen = {}, q = [[13, 20]]; seen["13,20"] = true;
+    while (q.length) {
+      var cur = q.shift();
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+        var nc = cur[0] + d[0], nr = cur[1] + d[1], k = nc + "," + nr;
+        if (!seen[k] && floor(nc, nr)) { seen[k] = true; q.push([nc, nr]); }
+      });
+    }
+    var orphans = 0;
+    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++)
+      if (floor(c, r) && !seen[c + "," + r]) orphans++;
+    if (orphans) errs.push(orphans + " orphan floor tiles");
+    return { ok: errs.length === 0, errors: errs };
+  }
+
+  /* ---------------- geometry builder ------------------------------
+     ctx: { THREE, scene, tileX, tileZ, COLS, ROWS, TILE, WALL_H,
+            signTexture, sharedColliders, DOORS, panelTexture?,
+            glowTex? }
+     Returns { group, colliders, lights, doors, syncDoors,
+               noteGroups } mirroring derelictGroup/derelictColliders/
+     derelictLights/derelictDoors/syncDerelictDoors in W3, so
+     applyMap/reset/snapshot/setAlarm patches are one-liners.
+     Colliders: sharedColliders.slice() + wall tiles + props, same
+     as station/derelict. Lamps: 9 sparse pale-blue pools. */
+  function buildGlass(ctx) {
+    var THREE = ctx.THREE, tileX = ctx.tileX, tileZ = ctx.tileZ;
+    var COLS = ctx.COLS, ROWS = ctx.ROWS, TILE = ctx.TILE, WALL_H = ctx.WALL_H;
+    function smat(color, rough, metal, emissive, ei) {
+      return new THREE.MeshStandardMaterial({ color: color,
+        roughness: rough === undefined ? 0.6 : rough, metalness: metal || 0,
+        emissive: emissive || 0x000000, emissiveIntensity: ei || 0 });
+    }
+    var group = new THREE.Group(); group.visible = false;
+    group.name = "w11-glass"; ctx.scene.add(group);
+    var colliders = (ctx.sharedColliders || []).slice();
+    var lights = [];
+
+    var iceWall = ctx.panelTexture
+      ? new THREE.MeshStandardMaterial({
+          map: ctx.panelTexture("#33505e", "#16262e", "#9fe8ff"),
+          roughness: 0.32, metalness: 0.15 })   /* specular glint in beam */
+      : smat(0x33505e, 0.32, 0.15);
+    var iceFloor = smat(0x1c2e36, 0.22, 0.25);  /* polished black ice */
+    var ceilMat = smat(0x14222a, 0.7, 0.1);
+    var darkMat = smat(0x22282c, 0.6, 0.5);
+    var steelMat = smat(0x6a767e, 0.35, 0.8);
+    var crateMat = smat(0x4a4238, 0.85, 0.1);
+    var barrelMat = smat(0x2e5a6e, 0.6, 0.4);
+    var hazardMat = smat(0x6a4a08, 0.6, 0.3, 0xffb52e, 0.35);
+    var iceMat = new THREE.MeshStandardMaterial({ color: 0x9fd4e8,
+      roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.72,
+      emissive: 0x0d2e3a, emissiveIntensity: 0.5 });
+    var deepIceMat = new THREE.MeshStandardMaterial({ color: 0x5e93a8,
+      roughness: 0.18, metalness: 0.15, transparent: true, opacity: 0.85,
+      emissive: 0x0a2430, emissiveIntensity: 0.45 });
+    var meltMat = new THREE.MeshStandardMaterial({ color: 0x0d3038,
+      roughness: 0.1, metalness: 0.55, transparent: true, opacity: 0.7,
+      emissive: 0x062830, emissiveIntensity: 0.5 });
+
+    function box(w, h, d, m, x, y, z, ry, collide) {
+      var o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      o.position.set(x, y, z); if (ry) o.rotation.y = ry;
+      o.castShadow = true; o.receiveShadow = true; group.add(o);
+      if (collide) {
+        var swap = Math.abs(Math.sin(ry || 0)) > 0.7;
+        var hw = (swap ? d : w) / 2, hd = (swap ? w : d) / 2;
+        colliders.push({ minX: x - hw, maxX: x + hw,
+                         minZ: z - hd, maxZ: z + hd, disabled: false });
+      }
+      return o;
+    }
+    function cyl(rt, rb, h, m, x, y, z, collide, seg) {
+      var o = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg || 14), m);
+      o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true;
+      group.add(o);
+      if (collide) colliders.push({ minX: x - rt, maxX: x + rt,
+        minZ: z - rt, maxZ: z + rt, disabled: false });
+      return o;
+    }
+    function cone(r, h, m, x, y, z, flip) {
+      var o = new THREE.Mesh(new THREE.ConeGeometry(r, h, 10), m);
+      o.position.set(x, y, z); if (flip) o.rotation.x = Math.PI;
+      o.castShadow = true; group.add(o); return o;
+    }
+    function sign(main, sub, c, r, ry, dx, dz) {
+      var m = new THREE.MeshStandardMaterial({
+        map: ctx.signTexture(main, sub, "#0a1a20", "#bfe3ee"),
+        roughness: 0.6, emissive: 0x16303c, emissiveIntensity: 0.32,
+        side: THREE.DoubleSide });
+      var o = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 0.95), m);
+      o.position.set(tileX(c) + (dx || 0), 2.75, tileZ(r) + (dz || 0));
+      o.rotation.y = ry || 0; group.add(o); return o;
+    }
+    function lamp(c, r, color, intensity) {
+      var x = tileX(c), z = tileZ(r);
+      box(0.5, 0.12, 0.5, darkMat, x, WALL_H - 0.14, z, 0, false);
+      box(0.34, 0.06, 0.34, smat(0x222222, 0.4, 0, color, 0.5),
+          x, WALL_H - 0.22, z, 0, false);
+      intensity = intensity * 0.15;   /* same sparse-pool scaling as dlight */
+      var l = new THREE.PointLight(color, intensity, 6.5, 2.0);
+      l.position.set(x, WALL_H - 0.55, z); group.add(l);
+      lights.push({ light: l, color: color, intensity: intensity });
+      return l;
+    }
+    function meltwater(c1, r1, c2, r2) {
+      var w = (c2 - c1 + 1) * TILE, d = (r2 - r1 + 1) * TILE;
+      var m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), meltMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set((tileX(c1) + tileX(c2)) / 2, 0.05,
+                     (tileZ(r1) + tileZ(r2)) / 2);
+      group.add(m); return m;
+    }
+    function crateStack(c, r, n) {
+      for (var i = 0; i < n; i++)
+        box(1.15, 1.15, 1.15, i % 2 ? crateMat : darkMat,
+            tileX(c) + (i % 2) * 0.18, 0.58 + i * 1.16, tileZ(r),
+            i * 0.22, i === 0);
+    }
+    function barrels(c, r) {
+      [[-0.45, 0], [0.45, 0.2], [0, -0.5]].forEach(function (o) {
+        cyl(0.34, 0.34, 0.95, barrelMat, tileX(c) + o[0], 0.48,
+            tileZ(r) + o[1], true);
+      });
+    }
+    function icicles(c, r, n) {   /* ceiling teeth, no colliders */
+      for (var i = 0; i < n; i++) {
+        var h = 0.7 + ((i * 37) % 10) / 10 * 0.9;
+        cone(0.13, h, iceMat,
+             tileX(c) + ((i * 53) % 17 - 8) / 8,
+             WALL_H - h / 2, tileZ(r) + ((i * 29) % 13 - 6) / 6, true);
+      }
+    }
+    function iceSpikes(c, r, n) { /* floor spikes hugging a tile */
+      for (var i = 0; i < n; i++) {
+        var h = 0.5 + ((i * 41) % 10) / 10 * 1.1;
+        cone(0.2, h, deepIceMat,
+             tileX(c) + ((i * 47) % 15 - 7) / 7, h / 2,
+             tileZ(r) + ((i * 31) % 15 - 7) / 7, false);
+      }
+    }
+
+    /* floor / ceiling / instanced ice walls + wall colliders */
+    var fl = new THREE.Mesh(new THREE.PlaneGeometry(COLS * TILE, ROWS * TILE), iceFloor);
+    fl.rotation.x = -Math.PI / 2; fl.receiveShadow = true; group.add(fl);
+    var ce = new THREE.Mesh(new THREE.PlaneGeometry(COLS * TILE, ROWS * TILE), ceilMat);
+    ce.rotation.x = Math.PI / 2; ce.position.y = WALL_H; group.add(ce);
+    function gfloor(c, r) {
+      return c >= 0 && r >= 0 && c < COLS && r < ROWS && GRID[r][c] === ".";
+    }
+    var wallTiles = [];
+    for (var r = 0; r < ROWS; r++) for (var c = 0; c < COLS; c++) {
+      if (GRID[r][c] === "#") {
+        if (gfloor(c + 1, r) || gfloor(c - 1, r) || gfloor(c, r + 1) ||
+            gfloor(c, r - 1) || gfloor(c + 1, r + 1) || gfloor(c - 1, r - 1) ||
+            gfloor(c + 1, r - 1) || gfloor(c - 1, r + 1))
+          wallTiles.push([c, r]);
+        colliders.push({ minX: tileX(c) - 1, maxX: tileX(c) + 1,
+                         minZ: tileZ(r) - 1, maxZ: tileZ(r) + 1, disabled: false });
+      }
+    }
+    var walls = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(TILE, WALL_H, TILE), iceWall, wallTiles.length);
+    var m4 = new THREE.Matrix4(), col = new THREE.Color();
+    wallTiles.forEach(function (t, i) {
+      m4.makeTranslation(tileX(t[0]), WALL_H / 2, tileZ(t[1]));
+      walls.setMatrixAt(i, m4);
+      var v = 0.78 + Math.random() * 0.4;
+      col.setRGB(v * 0.82, v * 0.94, v);   /* blue-white variation */
+      walls.setColorAt(i, col);
+    });
+    walls.receiveShadow = true; walls.castShadow = true; group.add(walls);
+
+    /* crevasse core: the blocked centre reads as a fallen ice slab */
+    box(3.6, 2.6, 3.6, deepIceMat, tileX(12) + 1, 1.3, tileZ(9) + 1, 0.12, false);
+    iceSpikes(12, 9, 5); iceSpikes(13, 10, 5); icicles(12, 9, 6);
+    /* guide strips on the anchor lanes (hazard amber, sparse) */
+    [[12, 14, 13, 5], [7, 15, 18, 15]].forEach(function (s) {
+      var w = Math.abs(tileX(s[2]) - tileX(s[0])) + 0.3;
+      var d = Math.abs(tileZ(s[3]) - tileZ(s[1])) + 0.3;
+      var strip = new THREE.Mesh(
+        new THREE.BoxGeometry(w > d ? w : 0.2, 0.035, d > w ? d : 0.2), hazardMat);
+      strip.position.set((tileX(s[0]) + tileX(s[2])) / 2, 0.03,
+                         (tileZ(s[1]) + tileZ(s[3])) / 2);
+      group.add(strip);
+    });
+
+    /* lamps: 9 sparse pools (pad, spawn, ring, lake, falls, thermal,
+       icefall hall, thaw, deep freeze) — flashlight does the rest */
+    lamp(13, 15, 0xd8f2ff, 24); lamp(13, 20, 0xd8f2ff, 20);
+    lamp(11, 9, 0x9fe8ff, 18);  lamp(3, 10, 0x9fe8ff, 14);
+    lamp(13, 2, 0xbfe3ee, 16);  lamp(21, 15, 0xffb52e, 18);
+    lamp(31, 9, 0x9fe8ff, 15);  lamp(41, 9, 0x9fe8ff, 14);
+    lamp(52, 11, 0xd8f2ff, 14);
+
+    /* signs */
+    sign("THE GLASS DEEP", "ICE DOCK · CREW MUSTER · CLOCK IN", 13, 18, 0, 0, 0.6);
+    sign("ICE DOCK", "DEPOSIT SALVAGE HERE", 13, 14, 0, 0, -0.4);
+    sign("COLD STORES", "INTAKE · NAMES ON THE MANIFEST", 3, 14, 0);
+    sign("THERMAL PLANT", "VENTS HISS BEFORE THEY BLOW", 21, 14, 0);
+    sign("CREVASSE RING", "MIND THE CORE · ICE REPORTS STEPS", 12, 8, 0);
+    sign("LISTENING LAKE", "BLACK ICE · DO NOT KNOCK BACK", 3, 8, 0);
+    sign("MELT CHANNEL", "WADING IS LOUD", 21, 8, 0);
+    sign("FROZEN FALLS", "COUNT THE SUITS", 12, 1, 0);
+    sign("ICE VAULT", "GATE NEEDS THERMAL POWER", 21, 1, 0);
+    sign("ICE CUTTING", "SAWS OFF SINCE THE SIGNAL", 31, 1, 0);
+    sign("THE THAW", "DAY 2 CLEARANCE · ICE IS WEEPING", 41, 7, 0);
+    sign("DEEP FREEZE", "DAY 4 CLEARANCE", 52, 1, 0);
+    sign("THE FIRST ICE", "IT REMEMBERS BEING AN OCEAN", 52, 16, 0);
+
+    /* spawn dressing: lockers clear of the muster lane */
+    [[11, 19], [11, 20], [11, 21], [16, 19], [16, 20], [16, 21]].forEach(function (p) {
+      box(0.55, 2.1, 1.5, barrelMat,
+          tileX(p[0]) + (p[0] === 11 ? -0.6 : 0.6), 1.05, tileZ(p[1]), 0, true);
+    });
+
+    /* LANDMARK 1 — Frozen Falls: ice sheet + three empty suits */
+    (function () {
+      var x = tileX(13), z = tileZ(1);
+      var sheet = box(5.6, 3.4, 0.35, iceMat, x, 1.7, z - 0.75, 0, false);
+      sheet.castShadow = false;
+      [-1.6, 0, 1.6].forEach(function (dx) {
+        cyl(0.3, 0.38, 1.5, darkMat, x + dx, 0.95, z - 0.45, false, 10);
+        var helm = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), steelMat);
+        helm.position.set(x + dx, 1.92, z - 0.45); group.add(helm);
+        box(0.5, 0.18, 0.1, hazardMat, x + dx, 1.35, z - 0.12, 0, false);
+      });
+      iceSpikes(11, 1, 4); iceSpikes(15, 1, 4); icicles(13, 2, 8);
+    })();
+    /* LANDMARK 2 — Listening Lake: black-ice disc, cracks, dead torch */
+    (function () {
+      var x = tileX(3), z = tileZ(10);
+      var disc = new THREE.Mesh(new THREE.CircleGeometry(2.6, 28),
+        smat(0x0a161c, 0.08, 0.4));
+      disc.rotation.x = -Math.PI / 2; disc.position.set(x, 0.04, z);
+      disc.receiveShadow = true; group.add(disc);
+      for (var i = 0; i < 7; i++) {
+        var a = i / 7 * 6.283;
+        var crack = box(2.2, 0.02, 0.07, smat(0xbfe3ee, 0.4, 0, 0x2a4a56, 0.4),
+                        x + Math.cos(a) * 1.25, 0.055, z + Math.sin(a) * 1.25,
+                        -a, false);
+        crack.castShadow = false;
+      }
+      cyl(0.07, 0.09, 0.34, darkMat, x, 0.17, z, false, 8); /* dead torch, no glow */
+      crateStack(1, 8, 2); barrels(6, 11);
+    })();
+    /* LANDMARK 3 — The First Ice: clear monolith (visual only) */
+    (function () {
+      var x = tileX(52) + 1, z = tileZ(19);
+      var mono = cyl(0.85, 1.15, 3.4, iceMat, x, 1.7, z, true, 8);
+      mono.castShadow = false;
+      cyl(1.5, 1.7, 0.35, deepIceMat, x, 0.18, z, false, 8);
+      box(3.2, 0.08, 3.2, smat(0x16303c, 0.4, 0.2, 0x9fe8ff, 0.35),
+          x, 0.04, z, 0, false);
+      iceSpikes(50, 20, 4); iceSpikes(55, 18, 4); icicles(52, 18, 6);
+    })();
+
+    /* room dressing / storytelling props */
+    crateStack(2, 15, 2); crateStack(6, 17, 3); barrels(5, 14);
+    box(2.2, 0.95, 0.8, darkMat, tileX(22), 0.48, tileZ(14), 0, true);
+    cyl(0.7, 0.85, 2.6, smat(0x3a2408, 0.5, 0.2, 0xffb52e, 0.7),
+        tileX(24), 1.3, tileZ(17), true);           /* thermal core */
+    crateStack(20, 2, 2); crateStack(24, 3, 3);
+    box(1.8, 1.1, 1.2, hazardMat, tileX(22), 0.55, tileZ(3), 0, true);
+    meltwater(19, 8, 24, 11);                        /* melt channel */
+    meltwater(28, 14, 35, 17);                       /* meltwater sump */
+    meltwater(39, 15, 45, 17);                       /* thaw shallows */
+    barrels(29, 13); crateStack(34, 16, 2); crateStack(40, 15, 2);
+    crateStack(30, 2, 3); crateStack(34, 10, 2); barrels(35, 9);
+    iceSpikes(29, 9, 3); iceSpikes(33, 15, 3);
+    icicles(31, 9, 8); icicles(41, 9, 6); icicles(21, 9, 6);
+    crateStack(40, 9, 3); crateStack(44, 10, 2); barrels(42, 16);
+    crateStack(50, 9, 3); crateStack(55, 10, 2); barrels(49, 13);
+    cyl(1.0, 1.2, 3.0, barrelMat, tileX(28), 1.5, tileZ(1), true);
+    cyl(1.0, 1.2, 3.0, barrelMat, tileX(35), 1.5, tileZ(3), true);
+
+    /* region door visuals mirroring DOORS open state (derelict pattern) */
+    var doors = (ctx.DOORS || []).map(function (d) {
+      var g = new THREE.Group();
+      var slab = new THREE.Mesh(
+        new THREE.BoxGeometry(d.alongZ ? 0.3 : 4.0, WALL_H, d.alongZ ? 4.0 : 0.3),
+        deepIceMat);
+      slab.position.y = WALL_H / 2; slab.castShadow = true; g.add(slab);
+      var stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(d.alongZ ? 0.36 : 4.0, 0.34, d.alongZ ? 4.0 : 0.36),
+        hazardMat);
+      stripe.position.y = 2.5; g.add(stripe);
+      var lampM = smat(0x330d0a, 0.4, 0, 0xff2a1e, 1.2);
+      var lampMesh = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), lampM);
+      lampMesh.position.set(d.alongZ ? 0.35 : 1.6, 3.15, d.alongZ ? 1.6 : 0.35);
+      g.add(lampMesh);
+      g.position.set(d.x, 0, d.z); group.add(g);
+      return { group: g, lampMat: lampM, door: d };
+    });
+    function syncDoors() {
+      doors.forEach(function (sd) {
+        sd.group.visible = !sd.door.open;
+        sd.lampMat.emissive.setHex(sd.door.open ? 0x2effa8 : 0xff2a1e);
+      });
+    }
+
+    /* field-note paper props (W3 note-group pattern; no glow sprite
+       beyond the faint paper emissive — notes are found by beam) */
+    var noteGroups = NOTES.map(function (n, i) {
+      var g = new THREE.Group();
+      var paper = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.44),
+        smat(0xdcecf2, 0.85, 0, 0x16303c, 0.55));
+      paper.rotation.set(-Math.PI / 2, 0, i * 1.2);
+      paper.position.y = 0.05; g.add(paper);
+      if (ctx.glowTex) {
+        var glow = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: ctx.glowTex, color: 0x9fe8ff, transparent: true, opacity: 0.3,
+          depthWrite: false, blending: THREE.AdditiveBlending }));
+        glow.scale.set(0.55, 0.55, 1); glow.position.y = 0.14; g.add(glow);
+      }
+      g.position.set(tileX(n.c), 0, tileZ(n.r));
+      group.add(g); return g;
+    });
+
+    return { group: group, colliders: colliders, lights: lights,
+             doors: doors, syncDoors: syncDoors, noteGroups: noteGroups };
+  }
+
+  var api = { version: VERSION, id: ID, picker: PICKER, dest: DEST,
+    palette: PALETTE, applyMapPalette: APPLYMAP_PALETTE, grid: GRID,
+    loot: LOOT, lootNames: LOOT_NAMES, pickups: PICKUPS, notes: NOTES,
+    landmarks: LANDMARKS, secretDef: secretDef, rosterFor: rosterFor,
+    forecast: forecast, monsterHomes: MONSTER_HOMES,
+    zoneLabels: ZONE_LABELS, eventSkin: EVENT_SKIN, objective: OBJECTIVE,
+    validate: validate, buildGlass: buildGlass };
+  if (typeof window !== "undefined") window.DeadShiftW11MAP = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  return api;
+})();
+
+
+/* =====================================================================
    WAVE 3 — SECOND SHIFT (content wave, protocol 3 unchanged)
    Research Station 09 (second map, host-picked, additive cfg.mapId),
    The Surgeon + The Static, guest-stun vs Twin Auditor fix,
@@ -12855,22 +13564,25 @@ var W3 = (function () {
       payout: 1.15 },
     derelict: { id: "derelict", name: "The Derelict", tag: "THE DERELICT",
       desc: "A rusted salvage hulk: flooded lower decks, cargo bay, sealed vault. +25% payout, +10% quota. The Hush and the Static nest here.",
-      payout: 1.25 }
+      payout: 1.25 },
+    glass: W11MAP.picker
   };
   var MONSTERS = { surgeon: 1, static: 1 };
-  if (typeof W2 !== "undefined" && W2.maps) { W2.maps.station = MAPS.station; W2.maps.derelict = MAPS.derelict; }
+  if (typeof W2 !== "undefined" && W2.maps) { W2.maps.station = MAPS.station; W2.maps.derelict = MAPS.derelict; W2.maps.glass = MAPS.glass; }
   if (typeof W2 !== "undefined" && W2.monsters) { W2.monsters.surgeon = 1; W2.monsters.static = 1; }
 
   /* save fields (core sanitize also whitelists these; runtime guard for safety) */
   if (!MAPS[save.map]) save.map = "quarry";
   if (!Array.isArray(save.stationNotes)) save.stationNotes = [];
   if (!Array.isArray(save.derelictNotes)) save.derelictNotes = [];
+  if (!Array.isArray(save.glassNotes)) save.glassNotes = [];
   if (!save.sightings || typeof save.sightings !== "object") save.sightings = {};
   save.endedAck = !!save.endedAck;
 
   var currentMap = "quarry";
   function isStation() { return currentMap === "station"; }
   function isDerelict() { return currentMap === "derelict"; }
+  function isGlass() { return currentMap === "glass"; }
   function isAltMap() { return currentMap !== "quarry"; }
   function selectedMap() {
     if (mpIsGuest()) return MAPS[mp.hostMap] ? mp.hostMap : "quarry";
@@ -13458,6 +14170,17 @@ var W3 = (function () {
   var DERELICT_PICKUPS = [[2,11],[23,14],[11,3],[6,16],[10,11],[19,10],[17,2],[33,16],
     [29,9],[23,8],[44,8],[40,18],[39,4],[50,11],[55,2],[56,12]];
 
+  /* WAVE 11: THE GLASS DEEP (fourth map, Hazard VI) */
+  var GLASS_GRID = W11MAP.grid, GLASS_LOOT = W11MAP.loot,
+      GLASS_LOOT_NAMES = W11MAP.lootNames, GLASS_PICKUPS = W11MAP.pickups;
+  var glassBuilt = W11MAP.buildGlass({ THREE: THREE, scene: scene,
+    tileX: tileX, tileZ: tileZ, COLS: COLS, ROWS: ROWS, TILE: TILE,
+    WALL_H: WALL_H, signTexture: signTexture, panelTexture: panelTexture,
+    glowTex: glowTex, sharedColliders: sharedColliders, DOORS: DOORS });
+  var glassGroup = glassBuilt.group, glassColliders = glassBuilt.colliders,
+      glassLights = glassBuilt.lights, glassDoors = glassBuilt.doors,
+      syncGlassDoors = glassBuilt.syncDoors;
+
   /* airlock door visuals mirroring DOORS open state */
   var stationDoors = DOORS.map(function (d) {
     var g = new THREE.Group();
@@ -13535,7 +14258,14 @@ var W3 = (function () {
                 d.sub.replace("AIRLOCK NEEDS POWER", "POWER IN ENGINEERING")
                 .replace("LEVER IN REACTOR HALL", "LEVER BY THE REACTOR"),
                 "#1c0f08", "#ffb52e"), roughness: 0.6,
-              emissive: 0x38160a, emissiveIntensity: 0.3, side: THREE.DoubleSide }) });
+              emissive: 0x38160a, emissiveIntensity: 0.3, side: THREE.DoubleSide }),
+            glass: new THREE.MeshStandardMaterial({
+              map: signTexture(d.main.replace("CONTAINMENT VAULT", "ICE VAULT")
+                .replace("MAINTENANCE", "ICE CRAWL").replace("POWER ROUTING", "THERMAL POWER"),
+                d.sub.replace("AIRLOCK NEEDS POWER", "THERMAL POWER IN THE PLANT")
+                .replace("LEVER IN REACTOR HALL", "LEVER IN THE ICE CUTTING"),
+                "#0a1a20", "#bfe3ee"), roughness: 0.6,
+              emissive: 0x16303c, emissiveIntensity: 0.3, side: THREE.DoubleSide }) });
         }
       });
     });
@@ -13561,17 +14291,22 @@ var W3 = (function () {
   function applyMap(mapId) {
     mapId = MAPS[mapId] ? mapId : "quarry";
     currentMap = mapId;
-    var station = mapId === "station", derelict = mapId === "derelict";
-    var rows = station ? STATION_GRID : derelict ? DERELICT_GRID : quarryGridRows;
+    var station = mapId === "station", derelict = mapId === "derelict",
+        glass = mapId === "glass";
+    var rows = station ? STATION_GRID : derelict ? DERELICT_GRID
+      : glass ? GLASS_GRID : quarryGridRows;
     for (var r = 0; r < ROWS; r++)
       for (var c = 0; c < COLS; c++) grid[r][c] = rows[r][c];
     colliders.length = 0;
-    (station ? stationColliders : derelict ? derelictColliders : quarryColliders)
+    (station ? stationColliders : derelict ? derelictColliders
+      : glass ? glassColliders : quarryColliders)
       .forEach(function (c) { colliders.push(c); });
-    quarryObjects.forEach(function (o) { o.visible = !(station || derelict); });
+    quarryObjects.forEach(function (o) { o.visible = !(station || derelict || glass); });
     stationGroup.visible = station;
     derelictGroup.visible = derelict;
-    var loot = station ? STATION_LOOT : derelict ? DERELICT_LOOT : QUARRY_LOOT;
+    glassGroup.visible = glass;
+    var loot = station ? STATION_LOOT : derelict ? DERELICT_LOOT
+      : glass ? GLASS_LOOT : QUARRY_LOOT;
     LOOT_SPOTS_OUTSIDE.length = 0; loot.outside.forEach(function (s) { LOOT_SPOTS_OUTSIDE.push(s); });
     LOOT_SPOTS_DEEP.length = 0; loot.deep.forEach(function (s) { LOOT_SPOTS_DEEP.push(s); });
     LOOT_SPOTS_WING.length = 0; loot.wing.forEach(function (s) { LOOT_SPOTS_WING.push(s); });
@@ -13579,11 +14314,13 @@ var W3 = (function () {
     LOOT_SPOTS_RELIQ.length = 0; loot.reliq.forEach(function (s) { LOOT_SPOTS_RELIQ.push(s); });
     lootItems.forEach(function (i) {
       i.name = station ? STATION_LOOT_NAMES[i.type]
-        : derelict ? DERELICT_LOOT_NAMES[i.type] : QUARRY_LOOT_NAMES[i.type];
+        : derelict ? DERELICT_LOOT_NAMES[i.type]
+        : glass ? GLASS_LOOT_NAMES[i.type] : QUARRY_LOOT_NAMES[i.type];
     });
     pickups.slice(0, 16).forEach(function (p, i) {
       if (station) p.group.position.set(tileX(STATION_PICKUPS[i][0]), 0, tileZ(STATION_PICKUPS[i][1]));
       else if (derelict) p.group.position.set(tileX(DERELICT_PICKUPS[i][0]), 0, tileZ(DERELICT_PICKUPS[i][1]));
+      else if (glass) p.group.position.set(tileX(GLASS_PICKUPS[i][0]), 0, tileZ(GLASS_PICKUPS[i][1]));
       else p.group.position.set(quarryPickupPos[i].x, 0, quarryPickupPos[i].z);
     });
     if (station) {
@@ -13594,17 +14331,24 @@ var W3 = (function () {
       scene.fog.color.setHex(0x000000); scene.fog.density = 0.062;
       scene.background.setHex(0x000000);
       hemiLight.color.setHex(0x5e4232); ambientLight.color.setHex(0x33241a);
+    } else if (glass) {
+      scene.fog.color.setHex(0x000000);
+      scene.fog.density = W11MAP.applyMapPalette.density;
+      scene.background.setHex(0x000000);
+      hemiLight.color.setHex(W11MAP.applyMapPalette.hemi);
+      ambientLight.color.setHex(W11MAP.applyMapPalette.amb);
     } else {
       scene.fog.color.setHex(0x000000); scene.fog.density = 0.065;
       scene.background.setHex(0x000000);
       hemiLight.color.setHex(0x4a4238); ambientLight.color.setHex(0x2e2a24);
     }
     anchorSigns.forEach(function (a) {
-      a.mesh.material = station ? a.station : derelict ? a.derelict : a.orig;
+      a.mesh.material = station ? a.station : derelict ? a.derelict : glass ? a.glass : a.orig;
     });
     rebuildNav();
     syncStationDoors();
     syncDerelictDoors();
+    syncGlassDoors();
   }
 
   /* ---------------- new monsters ---------------- */
@@ -13730,6 +14474,7 @@ var W3 = (function () {
       return { surgeon: day >= 3, static: day >= 2, hush: false, moth: false };
     if (mapId === "derelict")
       return { surgeon: false, static: day >= 3, hush: null, moth: null };
+    if (mapId === "glass") return W11MAP.rosterFor(day);
     return { surgeon: day >= 5, static: day >= 7, hush: null, moth: null };
   }
   function resetNewMonsters() {
@@ -13756,6 +14501,21 @@ var W3 = (function () {
       });
       statik.home = [P(31, 9), P(13, 9), P(41, 9)];
       if (statik.active) { statik.pos.set(tileX(31), 0, tileZ(9)); statik.group.position.copy(statik.pos); }
+    }
+    if (isGlass()) {
+      /* Hush in the Thaw, Moth over Frozen Falls, Surgeon in cold stores */
+      var gh = W11MAP.monsterHomes;
+      var ghomes = { hush: P(gh.hush.c, gh.hush.r), moth: P(gh.moth.c, gh.moth.r) };
+      X.beasts.forEach(function (b) {
+        if (b.active && ghomes[b.kind]) {
+          b.pos.set(ghomes[b.kind].x, 0, ghomes[b.kind].z);
+          b.path = []; b.goal = null; b.group.position.copy(b.pos);
+        }
+      });
+      statik.home = gh.static.map(function (h) { return P(h.c, h.r); });
+      if (statik.active) { statik.pos.set(statik.home[0].x, 0, statik.home[0].z); statik.group.position.copy(statik.pos); }
+      surgeon.home = [P(gh.surgeon.c, gh.surgeon.r), P(22, 15), P(12, 2)];
+      if (surgeon.active) { surgeon.pos.set(surgeon.home[0].x, 0, surgeon.home[0].z); surgeon.group.position.copy(surgeon.pos); }
     }
   }
   function observesWide(entry, x, z) {
@@ -14048,9 +14808,13 @@ var W3 = (function () {
     derelictGroup.add(g);
     return g;
   });
+  var GLASS_NOTES = W11MAP.notes.map(function (n) {
+    return { t: n.t, at: P(n.c, n.r), b: n.b };
+  });
   function activeNotes() {
     if (isStation()) return { list: STATION_NOTES, found: save.stationNotes, label: "STATION NOTE" };
     if (isDerelict()) return { list: DERELICT_NOTES, found: save.derelictNotes, label: "DERELICT NOTE" };
+    if (isGlass()) return { list: GLASS_NOTES, found: save.glassNotes, label: "GLASS NOTE" };
     return null;
   }
   var notePanel = document.createElement("div");
@@ -14090,7 +14854,7 @@ var W3 = (function () {
   safe(function () {
     var style = document.createElement("style");
     style.textContent =
-      ".w3-map-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:8px 0}@media(max-width:640px){.w3-map-row{grid-template-columns:1fr}}" +
+      ".w3-map-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}@media(max-width:900px){.w3-map-row{grid-template-columns:1fr 1fr}}@media(max-width:520px){.w3-map-row{grid-template-columns:1fr}}" +
       ".w3-map-card{text-align:left;padding:10px 12px;background:#141d20;border:1px solid #2a3a40;color:#cfe8ec;cursor:pointer;font:inherit}" +
       ".w3-map-card.on{border-color:#1fd8e8;box-shadow:0 0 0 1px #1fd8e8 inset}" +
       ".w3-map-card:disabled{opacity:.65;cursor:default}" +
@@ -14125,6 +14889,9 @@ var W3 = (function () {
     html += "</div>";
     if (finalePending())
       html += '<div class="md" style="font-size:12px;opacity:.85">⚠ Finale shift pending — the last shift runs in <b>The Quarry</b> whatever is picked.</div>';
+    if (sel === "glass" && typeof mp !== "undefined" && mp.crew &&
+        mp.crew.some(function (e) { return !e.isLocal && e._w11old; }))
+      html += '<div class="md" style="font-size:12px;color:#ffb52e">⚠ A crew member is on an OLD BUILD — the Glass Deep will not sync for them (Quarry geometry, no Tallyman). Have them refresh, or pick another destination.</div>';
     if (!editable)
       html += '<div style="font-size:12px;opacity:.8">Host picks the location.</div>';
     return html;
@@ -14155,10 +14922,11 @@ var W3 = (function () {
   var HAZARD_INFO = [
     ["foreman", "THE FOREMAN", "Hunts by sight, sound and light. Break line of sight, go dark, go quiet."],
     ["auditor", "THE AUDITOR", "Moves only unobserved — face it squarely. Day 2+."],
-    ["hush", "THE HUSH", "Blind. Hunts sound. Crouch, freeze, or feed it a flare. Quarry + Derelict, Day 2+."],
-    ["moth", "THE MOTH", "Hunts your flashlight. Kill the light or throw a flare. Quarry + Derelict, Day 4+."],
-    ["surgeon", "THE SURGEON", "Smells blood: runs down the most injured miner, faster the worse you are. Heal to full to break the scent. Station Day 3+ · Quarry Day 5+."],
-    ["static", "THE STATIC", "Moves only when NOBODY sees it — peripheral vision counts. Watch each other's backs and call it out. Station Day 2+ · Derelict Day 3+ · Quarry Day 7+."]
+    ["hush", "THE HUSH", "Blind. Hunts sound. Crouch, freeze, or feed it a flare. Quarry, Derelict + Glass Deep, Day 2+."],
+    ["moth", "THE MOTH", "Hunts your flashlight. Kill the light or throw a flare. Quarry, Derelict + Glass Deep, Day 4+."],
+    ["surgeon", "THE SURGEON", "Smells blood: runs down the most injured miner, faster the worse you are. Heal to full to break the scent. Station Day 3+ · Quarry + Glass Deep Day 5+."],
+    ["static", "THE STATIC", "Moves only when NOBODY sees it — peripheral vision counts. Watch each other's backs and call it out. Station Day 2+ · Derelict + Glass Deep Day 3+ · Quarry Day 7+."],
+    ["tallyman", "THE TALLYMAN", "Counts unbanked loot, not people. Carry $125+ near it and it appraises you; drop the pile and it stops to count that instead. Bank small, split the take, or ping beside it. Glass Deep Day 2+ · Derelict Day 5+ · Station Day 6+ · Quarry Day 8+."]
   ];
   function evidenceHTML() {
     var seals = save.seals.filter(Boolean).length;
@@ -14172,7 +14940,7 @@ var W3 = (function () {
       var seen = save.sightings[h[0]] | 0;
       var known = h[0] === "foreman" || seen > 0 ||
         (h[0] === "auditor" && save.day >= 2) || (h[0] === "hush" && save.day >= 2) ||
-        (h[0] === "moth" && save.day >= 4);
+        (h[0] === "moth" && save.day >= 4) || (h[0] === "tallyman" && save.day >= 2);
       if (!known) return '<span class="miss">◇ UNKNOWN ENTITY — no sightings logged</span>';
       return "<b>" + h[1] + "</b>" + (seen ? " · sighted ×" + seen : "") + " — " + h[2];
     }).join("<br>");
@@ -14189,6 +14957,12 @@ var W3 = (function () {
     html += "<h4>FIELD NOTES — THE DERELICT " + save.derelictNotes.length + " / " + DERELICT_NOTES.length + "</h4>" +
       DERELICT_NOTES.map(function (n, i) {
         return save.derelictNotes.indexOf(i) >= 0
+          ? "<details><summary>◆ " + esc(n.t) + "</summary>" + esc(n.b) + "</details>"
+          : '<span class="miss">◇ undiscovered</span>';
+      }).join("<br>");
+    html += "<h4>FIELD NOTES — THE GLASS DEEP " + save.glassNotes.length + " / " + GLASS_NOTES.length + "</h4>" +
+      GLASS_NOTES.map(function (n, i) {
+        return save.glassNotes.indexOf(i) >= 0
           ? "<details><summary>◆ " + esc(n.t) + "</summary>" + esc(n.b) + "</details>"
           : '<span class="miss">◇ undiscovered</span>';
       }).join("<br>");
@@ -14219,6 +14993,10 @@ var W3 = (function () {
       cfg.payoutMult = Math.min(2.5, (cfg.payoutMult || 1) * MAPS.derelict.payout);
       cfg.quota = Math.round(cfg.quota * 1.10 / 5) * 5;
     }
+    if (mapId === "glass") {
+      cfg.payoutMult = Math.min(2.5, (cfg.payoutMult || 1) * MAPS.glass.payout);
+      cfg.quota = Math.round(cfg.quota * 1.15 / 5) * 5;
+    }
     return cfg;
   };
   var baseReset = resetGame;
@@ -14233,6 +15011,7 @@ var W3 = (function () {
       if (isAltMap()) quarryObjects.forEach(function (o) { o.visible = false; });
       syncStationDoors();
       syncDerelictDoors();
+      syncGlassDoors();
       if (isAltMap()) {
         pickups.forEach(function (p) {
           if (p.kind === "seal" || p.kind === "heart") {
@@ -14305,6 +15084,7 @@ var W3 = (function () {
       });
       syncStationDoors();
       syncDerelictDoors();
+      syncGlassDoors();
     });
   };
   /* alarm tint restore respects station palette */
@@ -14319,7 +15099,11 @@ var W3 = (function () {
       hemiLight.color.setHex(0x5e4232);
       ambientLight.color.setHex(0x33241a);
     }
-    stationLights.concat(derelictLights).forEach(function (e) {
+    if (!on && isGlass()) {
+      hemiLight.color.setHex(W11MAP.applyMapPalette.hemi);
+      ambientLight.color.setHex(W11MAP.applyMapPalette.amb);
+    }
+    stationLights.concat(derelictLights).concat(glassLights).forEach(function (e) {
       e.light.color.setHex(on ? 0xff3c28 : e.color);
     });
   };
@@ -14338,6 +15122,17 @@ var W3 = (function () {
       });
       return;
     }
+    if (isGlass() && gameState === "playing" && !overtime) {
+      safe(function () {
+        var obj = el["hud-objective"]; if (!obj) return;
+        if (quotaMet) obj.innerHTML = "QUOTA MET — <b>GET TO THE ICE DOCK</b> · $" + bankedMoney + " / $" + QUOTA;
+        else if (!gateOpen) obj.innerHTML = "$" + bankedMoney + " / $" + QUOTA +
+          " · ICE VAULT SEALED — <b>THERMAL PLANT</b> HAS THE THERMAL POWER";
+        else obj.innerHTML = "$" + bankedMoney + " / $" + QUOTA +
+          " · ICE VAULT OPEN — BEST SALVAGE <b>NORTH-EAST</b>";
+      });
+      return;
+    }
     if (!isStation() || gameState !== "playing") return;
     safe(function () {
       var obj = el["hud-objective"];
@@ -14352,6 +15147,15 @@ var W3 = (function () {
   };
   var baseRegionName = X.regionName;
   X.regionName = function () {
+    if (isGlass()) {
+      var gx = player.pos.x, gz = player.pos.z;
+      if (gx > tileX(47.5)) return gz > tileZ(14) ? "THE FIRST ICE" : "DEEP FREEZE";
+      if (gx > tileX(36.5)) return gz > tileZ(12) ? "THE THAW" : "ICEFALL HALL";
+      if (gx > tileX(26.5)) return gz > tileZ(12) ? "MELTWATER SUMP" : (gz > tileZ(6) ? "ICEFALL HALL" : "ICE CUTTING");
+      if (gz > tileZ(12)) return gx < tileX(8) ? "COLD STORES" : (gx > tileX(18) ? "THERMAL PLANT" : "ICE DOCK");
+      if (gz < tileZ(6)) return gx < tileX(8) ? "NW DIG SITE" : (gx > tileX(18) ? "ICE VAULT" : "FROZEN FALLS");
+      return gx < tileX(8) ? "LISTENING LAKE" : (gx > tileX(18) ? "MELT CHANNEL" : "CREVASSE RING");
+    }
     if (isDerelict()) {
       var dx = player.pos.x, dz = player.pos.z;
       if (dx > tileX(47.5)) return dz > tileZ(14) ? "ENGINE CORE" : "AFT HOLD";
@@ -14388,6 +15192,12 @@ var W3 = (function () {
       if (target.kind === "shortcutLever") return "Throw the service lever — opens the vault shortcut";
       if (target.kind === "shortcutGate") return "Shortcut sealed — its lever is by the reactor";
     }
+    if (isGlass() && target) {
+      if (target.kind === "switch") return "Route thermal power — opens the ice vault";
+      if (target.kind === "gate") return "Ice vault sealed — thermal power is in the Thermal Plant, south-east";
+      if (target.kind === "shortcutLever") return "Throw the ice-crawl lever — opens the vault shortcut";
+      if (target.kind === "shortcutGate") return "Shortcut sealed — its lever is in the ice cutting";
+    }
     if (isStation() && target) {
       if (target.kind === "switch") return "Route power — opens the containment vault airlock";
       if (target.kind === "gate") return "Airlock sealed — power routing is in Reactor Control, south-east";
@@ -14419,6 +15229,7 @@ var W3 = (function () {
       var roster = [];
       if (isStation()) roster.push("RESEARCH STATION 09");
       if (isDerelict()) roster.push("THE DERELICT");
+      if (isGlass()) roster.push("THE GLASS DEEP");
       if (surgeon.active) roster.push("THE SURGEON");
       if (statik.active) roster.push("THE STATIC");
       if (roster.length) setTimeout(function () {
@@ -14503,7 +15314,8 @@ var W3 = (function () {
     var flooded = (c >= 19 && c <= 24 && r >= 8 && r <= 11) ||
                   (c >= 28 && c <= 35 && r >= 14 && r <= 17) ||
                   (isDerelict() && c >= 28 && c <= 35 && r >= 12 && r <= 13) ||
-                  (isDerelict() && c >= 39 && c <= 45 && r >= 14 && r <= 17);
+                  (isDerelict() && c >= 39 && c <= 45 && r >= 14 && r <= 17) ||
+                  (isGlass() && c >= 39 && c <= 45 && r >= 15 && r <= 17);
     if (flooded && now > splashAt) {
       splashAt = now + (playerSprinting ? 650 : 1200);
       if (audioCtx) noiseBurst(0.16, 900, playerSprinting ? 0.1 : 0.05, "bandpass");
@@ -14620,7 +15432,7 @@ var W3 = (function () {
   });
   window.DeadShiftW3 = { version: VERSION, maps: MAPS, monsters: MONSTERS,
     surgeon: surgeon, static: statik, currentMap: function () { return currentMap; },
-    applyMap: applyMap, stationGrid: STATION_GRID, derelictGrid: DERELICT_GRID, rosterFor: rosterFor, isDerelict: isDerelict,
+    applyMap: applyMap, stationGrid: STATION_GRID, derelictGrid: DERELICT_GRID, glassGrid: GLASS_GRID, rosterFor: rosterFor, isDerelict: isDerelict, isGlass: isGlass,
     _test: { findPath: findPath, collides: collides, player: player, grid: grid,
       loot: lootItems, pickups: pickups, colliders: colliders, save: function () { return save; },
       shiftCfg: function () { return shiftCfg; }, setHealth: function (v) { health = v; },
@@ -14644,7 +15456,7 @@ var W3 = (function () {
    Local-only features; nothing here touches the wire format.
    ===================================================================== */
 var W4 = (function () {
-  var VERSION = "WAVE 4 · BUILD 1.4.0 · PROTOCOL 3";
+  var VERSION = "WAVE 11 · BUILD 1.11.0 · PROTOCOL 3";
   function $(id) { return document.getElementById(id); }
   function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
   function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
@@ -14885,6 +15697,9 @@ var W4 = (function () {
       } else if (map === "station") {    /* sterile electrical hum */
         osc.type = "sawtooth"; osc.frequency.value = 59;
         f.type = "lowpass"; f.frequency.value = 180;
+      } else if (map === "glass") {      /* ice stress + thermal plant */
+        osc.type = "sine"; osc.frequency.value = 51;
+        f.type = "lowpass"; f.frequency.value = 140;
       } else {                            /* quarry: deep air */
         osc.type = "sine"; osc.frequency.value = 36;
         f.type = "lowpass"; f.frequency.value = 100;
@@ -15103,12 +15918,15 @@ var W4 = (function () {
       "<h4>LOCATIONS</h4><p><b>The Quarry</b> — the campaign: Seal Stones, the Hollows, " +
       "the Reliquary, the Heart. <b>Research Station 09</b> — +15% payout, +5% quota, the Surgeon " +
       "and the Static. <b>The Derelict</b> — +25% payout, +10% quota, flooded decks, " +
-      "the Hush and the Static. The finale always runs in the Quarry.</p>" +
+      "the Hush and the Static. <b>The Glass Deep</b> — Hazard VI, +35% payout, +15% quota, " +
+      "a polar ice mine where the full roster hunts by Day 5. The finale always runs in the Quarry.</p>" +
       "<h4>EVERY HAZARD HAS A RULE</h4><p>Foreman: sight, sound, light — break line of " +
       "sight, go dark, go quiet. Auditor + Static: move only unobserved — face them. " +
       "Hush: blind, hunts sound — crouch or feed it a flare. Moth: hunts your torch — " +
       "kill the light. Surgeon: smells blood — heal to full. Twin Auditor: peripheral " +
-      "vision does not count.</p>" +
+      "vision does not count. Tallyman: counts unbanked loot — carry $125+ and it appraises " +
+      "you; drop the pile and it counts that instead. Prisms crack if thrown hard, samples " +
+      "rot, coils are very heavy. UV torch (U) reveals handprints and stencils — still a light.</p>" +
       "<h4>CONTROLS</h4><p>" + ACTIONS.map(function (a) {
         return esc(a[1]) + " <b>" + codeLabel(binds[a[0]]) + "</b>";
       }).join(" · ") + " · Mouse look · Esc pause.</p>" +
@@ -15120,7 +15938,7 @@ var W4 = (function () {
       "<p><b>DEAD SHIFT</b> — a Shiftwork Recovery Co. production.</p>" +
       "<h4>SHIFTWORK RECOVERY CO.</h4><p>Design, code, art direction, audio and " +
       "monster wrangling: the Company. Field testing: the crew. The Foreman, the " +
-      "Auditor, the Hush, the Moth, the Surgeon and the Static appear courtesy of " +
+      "Auditor, the Hush, the Moth, the Surgeon, the Static and the Tallyman appear courtesy of " +
       "the deep.</p>" +
       "<p>Built with Three.js and PeerJS. Every texture, model and note of music is " +
       "procedurally generated in your browser — no downloads, no accounts, no tracking.</p>" +
@@ -15129,6 +15947,7 @@ var W4 = (function () {
   }
   function changelogHTML() {
     return "<h2>CHANGELOG</h2>" +
+      "<h4>WAVE 11 · BUILD 1.11.0 — THE GLASS DEEP</h4><p>A fourth destination: a polar ice mine, Hazard VI, +35% payout and +15% quota — frozen falls, a black-ice lake, the crew still in the walls, and a secret Thaw Pocket. The Tallyman joins the roster: it counts unbanked loot, not people, so drop the pile, bank small, or ping beside it. New salvage — fragile Prisms, very heavy Coils, rotting Samples — plus Dead Air and Cold Chain contracts and a UV torch (U) that reveals handprints and loot stencils. Still pitch dark. Loot still does not glow.</p>" +
       "<h4>WAVE 10 · BUILD 1.10.0 — SOUND</h4><p>Every monster has a voice now — breath, growl, attack, stun, retreat — panned and muffled through walls. Rooms ring like rooms: rock, steel and sterile tile each get their own echo. The Clockwork hums. Your torch clicks, warns, and dies out loud. Music leans in as they close. Captions name the new cues.</p>" +
       "<h4>WAVE 9 · BUILD 1.9.0 — MOTION</h4><p>Everything moves like it means it: monsters lean into turns, crouch before they strike and track you with their spines; your hands sag under heavy loot and follow through on throws; teammates kneel to revive; lamps sway, gates grind, landings get letterbox bars. Still pitch dark. Still no glowing loot.</p>" +
       "<h4>WAVE 8 · BUILD 1.8.2 — PITCH</h4><p>Darker still. Ambient light is nearly gone, lamps are rare dim pools, and your flashlight cone is the only real sight you have. Loot still does not glow. Navigate by beam, sound, and the faint extraction beacon. Brightness slider in Settings if you need it.</p>" +
@@ -15878,14 +16697,14 @@ var W5 = (function () {
   /* ---------- ending stats polish + prestige completion ---------- */
   function careerStatsHTML(won) {
     var c = save.career || {};
-    var notes = (save.notes.length) + (save.stationNotes.length) + (save.derelictNotes.length);
+    var notes = (save.notes.length) + (save.stationNotes.length) + (save.derelictNotes.length) + ((save.glassNotes || []).length);
     var sel = shiftCfg.prestige || { mode: "off", tier: 0 };
     var cells = [
       ["CAREER LEVEL", window.DeadShiftW2 ? window.DeadShiftW2.level() : 1],
       ["SHIFTS", c.shifts || 0], ["EXTRACTIONS", c.extractions || 0],
       ["CAREER LOOT", "$" + (c.loot || 0)],
       ["SEAL STONES", save.seals.filter(Boolean).length + " / 3"],
-      ["FIELD NOTES", notes + " / 20"],
+      ["FIELD NOTES", notes + " / 26"],
       ["BANK", "$" + save.bank],
       ["PRESTIGE", ((save.prestige.station | 0) + (save.prestige.derelict | 0)) + " cleared"]
     ];
@@ -16347,11 +17166,11 @@ var DeadShiftW6 = (function () {
   function trophyHTML() {
     var seals = save.seals || [false, false, false];
     var notes = (save.notes || []).length + (save.stationNotes || []).length +
-                (save.derelictNotes || []).length;
+                (save.derelictNotes || []).length + (save.glassNotes || []).length;
     var prest = save.prestige || { station: 0, derelict: 0, badge: "" };
     var items = [
       ["◆", "Seal Stones", seals.filter(Boolean).length + " / 3"],
-      ["✚", "Field notes", notes + " / 20"],
+      ["✚", "Field notes", notes + " / 26"],
       ["★", "Career level", window.DeadShiftW2 ? window.DeadShiftW2.level() : 1],
       ["⬢", "Extractions", (save.career && save.career.extractions) || 0],
       ["◆", "Station prestige", prest.station || 0],
@@ -16580,7 +17399,7 @@ var DeadShiftW6 = (function () {
    hub, never a maze.
    ===================================================================== */
 var W7 = (function () {
-  var VERSION = "WAVE 10 · BUILD 1.10.0 · PROTOCOL 3";
+  var VERSION = "WAVE 11 · BUILD 1.11.0 · PROTOCOL 3";
   function $(id) { return document.getElementById(id); }
   function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
   function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
@@ -16598,9 +17417,15 @@ var W7 = (function () {
     derelict: { id: "derelict", name: "THE DERELICT", sub: "DEEP DRIFT · SSV MERIDIAN",
       hazard: "V", payout: "×1.25", quota: "+10%",
       color: 0xd85a3e, css: "radial-gradient(circle at 35% 32%,#fab49a,#d85a3e 45%,#6e2414 78%,#330d06)",
-      desc: "A rusted salvage hulk: flooded lower decks, cargo bay, sealed vault. The Hush and the Static nest here." }
+      desc: "A rusted salvage hulk: flooded lower decks, cargo bay, sealed vault. The Hush and the Static nest here." },
+    glass: W11MAP.dest
   };
   function forecast(mapId, day) {
+    if (mapId === "glass") {
+      var gl = W11MAP.forecast(day).split(" · ");
+      if (day >= 2) gl.push("Tallyman");
+      return gl.join(" · ");
+    }
     var list = ["Foreman"];
     if (day >= 2) list.push("Auditor");
     if (mapId === "quarry") {
@@ -16608,13 +17433,16 @@ var W7 = (function () {
       if (day >= 4) list.push("Moth");
       if (day >= 5) list.push("Surgeon");
       if (day >= 7) list.push("Static");
+      if (day >= 8) list.push("Tallyman");
     } else if (mapId === "station") {
       if (day >= 2) list.push("Static");
       if (day >= 3) list.push("Surgeon");
+      if (day >= 6) list.push("Tallyman");
     } else {
       if (day >= 2) list.push("Hush");
       if (day >= 3) list.push("Static");
       if (day >= 4) list.push("Moth");
+      if (day >= 5) list.push("Tallyman");
     }
     return list.join(" · ");
   }
@@ -16884,7 +17712,7 @@ var W7 = (function () {
       ".ship-panel .inner{max-width:980px;width:94%;margin:auto;padding:26px 10px 34px;text-align:center}" +
       ".ship-panel h2{letter-spacing:.22em;color:#7fe8f2;margin:0 0 4px;font-size:30px}" +
       ".ship-panel .sub{opacity:.8;font-size:13px;margin-bottom:18px;line-height:1.6}" +
-      ".dest-row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}@media(max-width:760px){.dest-row{grid-template-columns:1fr}}" +
+      ".dest-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}@media(max-width:900px){.dest-row{grid-template-columns:1fr 1fr}}@media(max-width:520px){.dest-row{grid-template-columns:1fr}}" +
       ".dest-card{text-align:left;padding:16px;background:#0d181e;border:1px solid #2a3f48;color:#e8f2f2;cursor:pointer;font:inherit}" +
       ".dest-card:hover{border-color:#7fe8f2}.dest-card.on{border-color:#2effa8;box-shadow:0 0 0 1px #2effa8 inset}" +
       ".dest-card .orb{width:74px;height:74px;border-radius:50%;margin:2px auto 12px;" +
@@ -16964,6 +17792,9 @@ var W7 = (function () {
       (guest ? "The host picks the destination. Click a planet to vote — your pick shows on the crew board."
              : "Pick where the Clockwork lands. The planet outside the window is your destination.") +
       (finalePending() ? '<br>⚠ Finale pending: the last shift runs in <b>THE QUARRY</b> whatever is picked.' : '') +
+      (sel === "glass" && typeof mp !== "undefined" && mp.crew &&
+        mp.crew.some(function (e) { return !e.isLocal && e._w11old; })
+        ? '<br><span style="color:#ffb52e">⚠ A crew member is on an OLD BUILD — the Glass Deep will not sync for them (Quarry geometry, no Tallyman). Have them refresh, or pick another destination.</span>' : '') +
       '</div><div class="dest-row">';
     Object.keys(DEST).forEach(function (id) {
       var d = DEST[id];
@@ -16976,7 +17807,7 @@ var W7 = (function () {
         '<div class="dm">HAZARD CLASS ' + d.hazard + ' · PAYOUT ' + d.payout +
         ' · QUOTA ' + d.quota + '<br>FORECAST DAY ' + day + ': ' + esc(forecast(id, day)) +
         (id === "quarry" ? '<br>SEAL STONES ' + (save.seals || []).filter(Boolean).length + ' / 3' : '') +
-        (save.ended && id !== "quarry" ? '<br>◆ PRESTIGE CONTRACT AVAILABLE' : '') +
+        (save.ended && (id === "station" || id === "derelict") ? '<br>◆ PRESTIGE CONTRACT AVAILABLE' : '') +
         '</div><div class="vote">' + (votes ? "CREW VOTE: " + votes : "") + '</div></button>';
     });
     html += '</div><div style="margin-top:20px">' +
@@ -17268,7 +18099,7 @@ var W7 = (function () {
       var seals = (save.seals || []).filter(Boolean).length;
       toast("TROPHY SHELF — SEALS " + seals + "/3 · NOTES " +
         ((save.notes || []).length + (save.stationNotes || []).length +
-         (save.derelictNotes || []).length) + " · " +
+         (save.derelictNotes || []).length + (save.glassNotes || []).length) + " · " +
         (save.ended ? "CASE CLOSED ◆" : "THE HEART STILL BEATS"), 3800);
     } else if (id === "bunk") toggleReady();
   }
@@ -17283,6 +18114,18 @@ var W7 = (function () {
       toast("⚠ NOT EVERYONE IS READY — PRESS L AGAIN TO LAND ANYWAY", 4000);
       return;
     }
+    /* Wave 11 mixed-version guard: old-build guests fall back to Quarry
+       geometry on the Glass Deep — make the host confirm, never surprise. */
+    if (destId() === "glass" && !finalePending() && mpActive() &&
+        typeof mp !== "undefined" && mp.crew &&
+        mp.crew.some(function (e) { return !e.isLocal && e._w11old; }) &&
+        performance.now() - (ship.w11Arm || 0) > 8000) {
+      ship.w11Arm = performance.now();
+      sfx("alarm");
+      toast("⚠ OLD-BUILD GUEST ABOARD — THE GLASS DEEP WILL NOT SYNC FOR THEM. PRESS L AGAIN TO LAND ANYWAY", 5000);
+      return;
+    }
+    window.__w11GlassOkUntil = Date.now() + 10000;
     landNow();
   }
   function landNow() {
@@ -17564,7 +18407,7 @@ var W8ENV = (function () {
   function isHost() { return typeof mpIsHost === "function" && mpIsHost(); }
   function isActive() { return typeof mpActive === "function" && mpActive(); }
 
-  var MAP_IDS = ["quarry", "station", "derelict"];
+  var MAP_IDS = ["quarry", "station", "derelict", "glass"];
   function curMap() {
     var m = null;
     safe(function () {
@@ -17590,7 +18433,8 @@ var W8ENV = (function () {
                 exposure: 1.00 },
     derelict: { fog: 0x000000, density: 0.062, bg: 0x000000,
                 hemi: 0x7a4630, hemiI: 0.012, amb: 0x40241a, ambI: 0.008,
-                exposure: 0.96 }
+                exposure: 0.96 },
+    glass: W11MAP.palette
   };
   function applyPalette(mapId) {
     safe(function () {
@@ -17668,7 +18512,7 @@ var W8ENV = (function () {
     screen: smat(0x06181c, 0.35, 0.2, 0x1fd8a8, 0.9),
     screenRed: smat(0x1c0606, 0.35, 0.2, 0xff3c28, 1.1)
   };
-  var groups = {}, ownColliders = { quarry: [], station: [], derelict: [] };
+  var groups = {}, ownColliders = { quarry: [], station: [], derelict: [], glass: [] };
   var ownLights = [];        // {light, color, intensity, map, flicker, phase}
   var animProps = [];        // {obj, kind, phase, baseY}
   MAP_IDS.forEach(function (id) {
@@ -17900,7 +18744,8 @@ var W8ENV = (function () {
                  bg: "#1c0f08", fg: "#ffb52e",
                  x: tileX(2) + 1.16, y: 2.35, z: tileZ(8) + 1.35, ry: Math.PI / 2, w: 2.2 },
       leak: M.leakAmber, leakColor: 0xffb52e,
-      interior: { x: tileX(1) + 0.8, z: tileZ(8), color: 0xffb52e } }
+      interior: { x: tileX(1) + 0.8, z: tileZ(8), color: 0xffb52e } },
+    Object.assign(W11MAP.secretDef(tileX, tileZ), { leak: M.leakCyan })
   ];
   function secretById(id) {
     for (var i = 0; i < SECRETS.length; i++)
@@ -17916,8 +18761,9 @@ var W8ENV = (function () {
   function buildSecret(sec) {
     var mapId = sec.map, g = groups[mapId];
     var wallMat = mapId === "quarry" ? M.rockDark
-      : mapId === "station" ? smat(0x39434a, 0.55, 0.35) : smat(0x4a3423, 0.85, 0.3);
-    var trimMat = mapId === "station" ? M.leakCyan
+      : mapId === "station" ? smat(0x39434a, 0.55, 0.35)
+      : mapId === "glass" ? smat(0x33505e, 0.32, 0.15) : smat(0x4a3423, 0.85, 0.3);
+    var trimMat = mapId === "station" || mapId === "glass" ? M.leakCyan
       : mapId === "derelict" ? M.rust : M.woodDark;
     /* partition walls (full height, colliders registered) */
     sec.partitions.forEach(function (p) {
@@ -17937,7 +18783,11 @@ var W8ENV = (function () {
     sec.panelGroup = panel;
     sec.panelBase = { x: px, z: pz };
     var slabMat = sec.panel.kind === "rock" ? M.rock
-      : sec.panel.kind === "vent" ? smat(0x4a565e, 0.45, 0.7) : M.rust;
+      : sec.panel.kind === "vent" ? smat(0x4a565e, 0.45, 0.7)
+      : sec.panel.kind === "ice" ? new THREE.MeshStandardMaterial({
+          color: 0x9fd4e8, roughness: 0.12, metalness: 0.1,
+          transparent: true, opacity: 0.8,
+          emissive: 0x0d2e3a, emissiveIntensity: 0.5 }) : M.rust;
     var slab = addBox(mapId, 0.18, 2.72, 1.34, slabMat, 0, 1.36, 0, 0, false, panel);
     if (sec.panel.kind === "rock") {
       /* timber braces + rubble lip: a wall that was built, not carved */
@@ -17948,6 +18798,14 @@ var W8ENV = (function () {
       for (var i = 0; i < 4; i++)
         addSphere(mapId, 0.13 + (i % 2) * 0.06, M.rockDark,
           -0.12, 0.35 + i * 0.62, -0.45 + (i % 3) * 0.4, panel);
+    } else if (sec.panel.kind === "ice") {
+      /* false ice: frost streaks + a meltwater weep line, no hardware */
+      [-0.4, -0.13, 0.16, 0.44].forEach(function (dz, i) {
+        addBox(mapId, 0.05, 2.1 - i * 0.25, 0.09, M.leakCyan,
+          0.12, 1.35, dz, 0, false, panel).castShadow = false;
+      });
+      addBox(mapId, 0.06, 0.08, 1.2, M.leakCyan, 0.12, 0.32, 0, 0, false, panel)
+        .castShadow = false;
     } else if (sec.panel.kind === "vent") {
       for (var v = 0; v < 6; v++)
         addBox(mapId, 0.06, 0.09, 1.05, M.iron, 0.12, 0.55 + v * 0.34, 0, 0, false, panel);
@@ -18054,6 +18912,10 @@ var W8ENV = (function () {
      table); the rest is walk-through dressing. */
   var LANDMARKS = [];
   function landmark(mapId, name, x, z) { LANDMARKS.push({ map: mapId, name: name, x: x, z: z }); }
+  /* Glass Deep landmark geometry is built by W11MAP; register names here */
+  W11MAP.landmarks.forEach(function (l) {
+    landmark("glass", l.name, tileX(l.c), tileZ(l.r));
+  });
 
   /* ---- QUARRY 1: abandoned camp, west chamber south wall ---- */
   safe(function () {
@@ -19875,7 +20737,7 @@ var W8PHYS = (function () {
   }
 
   /* ---------- weight / fragile tables ---------- */
-  var WEIGHT = { scrap: 0.7, mineral: 1, glowcap: 0.8, artifact: 1, ingot: 2, core: 2, idol: 2, cargo: 3 };
+  var WEIGHT = { scrap: 0.7, mineral: 1, glowcap: 0.8, artifact: 1, ingot: 2, core: 2, idol: 2, cargo: 3, prism: 0.8, coil: 2.4, sample: 0.6 };
   function weightOf(item) { return WEIGHT[item.type] || (item.heavy ? 2 : 1); }
   function isFragile(item) { return item.type === "artifact" || item.type === "idol"; }
   function isCargo(item) { return !!item && item.type === "cargo"; }
@@ -21070,14 +21932,14 @@ var W8EVT = (function () {
     return { x: tileX(c), z: tileZ(r), labels: labels };
   }
   var ZONES = {
-    west:      Z(3.5, 9.5,  { quarry: "WEST CHAMBER", station: "SPECIMEN LAB", derelict: "GALLEY" }),
-    east:      Z(21.5, 9.5, { quarry: "EAST CHAMBER", station: "HYDROPONICS", derelict: "CARGO BAY" }),
-    north:     Z(12.5, 2.5, { quarry: "NORTH CHAMBER", station: "ATRIUM", derelict: "CARGO BAY" }),
-    southeast: Z(21.5, 15.5,{ quarry: "GENERATOR ROOM", station: "REACTOR CONTROL", derelict: "ENGINEERING" }),
-    southwest: Z(4, 15.5,   { quarry: "SW STORAGE", station: "MEDICAL BAY", derelict: "CREW CABINS" }),
-    wing:      Z(31.5, 9.5, { quarry: "COLLAPSED WALKWAY", station: "FLOODED CONCOURSE", derelict: "SERVICE CORRIDOR" }),
-    pump:      Z(31.5, 15.5,{ quarry: "PUMP ROOM", station: "COOLANT SUMP", derelict: "FLOODED ENGINEERING" }),
-    central:   Z(12.5, 9.5, { quarry: "CENTRAL JUNCTION", station: "ATRIUM", derelict: "CARGO BAY" })
+    west:      Z(3.5, 9.5,  { quarry: "WEST CHAMBER", station: "SPECIMEN LAB", derelict: "GALLEY", glass: "FROZEN LAKE" }),
+    east:      Z(21.5, 9.5, { quarry: "EAST CHAMBER", station: "HYDROPONICS", derelict: "CARGO BAY", glass: "MELT CHANNEL" }),
+    north:     Z(12.5, 2.5, { quarry: "NORTH CHAMBER", station: "ATRIUM", derelict: "CARGO BAY", glass: "FROZEN FALLS" }),
+    southeast: Z(21.5, 15.5,{ quarry: "GENERATOR ROOM", station: "REACTOR CONTROL", derelict: "ENGINEERING", glass: "THERMAL PLANT" }),
+    southwest: Z(4, 15.5,   { quarry: "SW STORAGE", station: "MEDICAL BAY", derelict: "CREW CABINS", glass: "COLD STORES" }),
+    wing:      Z(31.5, 9.5, { quarry: "COLLAPSED WALKWAY", station: "FLOODED CONCOURSE", derelict: "SERVICE CORRIDOR", glass: "ICEFALL HALL" }),
+    pump:      Z(31.5, 15.5,{ quarry: "PUMP ROOM", station: "COOLANT SUMP", derelict: "FLOODED ENGINEERING", glass: "MELTWATER SUMP" }),
+    central:   Z(12.5, 9.5, { quarry: "CENTRAL JUNCTION", station: "ATRIUM", derelict: "CARGO BAY", glass: "CREVASSE RING" })
   };
   function zoneLabel(id) {
     var z = ZONES[id]; if (!z) return "THE FLOOR";
@@ -21176,6 +22038,31 @@ var W8EVT = (function () {
                 objective: function () { return "📻 SIGNAL STATIC — reset the <b>comms panel</b> (" + zoneLabel("central") + ")"; },
                 resolved: "SIGNAL CLEAR." }
   };
+  /* Glass Deep event name skins (ids unchanged — wire compat) */
+  function eventName(id) {
+    return (mapId() === "glass" && typeof W11MAP !== "undefined" &&
+            W11MAP.eventSkin[id]) ? W11MAP.eventSkin[id] : META[id].name;
+  }
+  Object.keys(META).forEach(function (id) {
+    ["warn", "active", "objective"].forEach(function (k) {
+      var base = META[id][k];
+      META[id][k] = function (c) {
+        var s = base(c);
+        if (mapId() !== "glass") return s;
+        return s.replace(/CAVE-IN/g, "ICEQUAKE")
+          .replace(/THE ROCK IS GROANING/g, "THE ICE IS GROANING")
+          .replace(/FLOODING/g, "MELTWATER SURGE")
+          .replace(/FLOODED/g, "MELTWATER")
+          .replace(/PIPES BURSTING — WATER RISING/g, "ICE DAM BREAKING — MELTWATER RISING")
+          .replace(/PAD INTERLOCK FAULT — EXTRACTION WILL LOCK/g, "PAD ICE-LOCK — EXTRACTION WILL FREEZE SHUT")
+          .replace(/EXTRACTION PAD LOCKED/g, "EXTRACTION PAD ICE-LOCKED")
+          .replace(/PAD LOCKED/g, "PAD ICE-LOCKED")
+          .replace(/GAS LEAK/g, "THERMAL VENT OVERPRESSURE")
+          .replace(/SIGNAL INTERFERENCE/g, "WHITEOUT STATIC")
+          .replace(/SIGNAL STATIC/g, "WHITEOUT STATIC");
+      };
+    });
+  });
   var POOL_ALL = ["cavein", "blackout", "flood", "alarm", "locked", "gas", "signal"];
   var POOL_DAY1 = ["blackout", "flood", "gas", "signal"];   // gentle first shift
 
@@ -21867,7 +22754,7 @@ var W8EVT = (function () {
     safe(function () {
       var obj = el["hud-objective"]; if (!obj) return;
       var line = S.cur.phase === "warning"
-        ? "⚠ " + META[S.cur.id].name + " INCOMING — " +
+        ? "⚠ " + eventName(S.cur.id) + " INCOMING — " +
           Math.max(0, Math.ceil(S.cur.activeAt - missionElapsed())) + "s"
         : META[S.cur.id].objective(S.cur);
       obj.innerHTML = line + "<br><small>" + obj.innerHTML + "</small>";
@@ -23917,7 +24804,8 @@ var DeadShiftDark = (function () {
   if (typeof settings.brightness !== "number") settings.brightness = 1.0;
   var BASE = { quarry: { hemi: 0.012, amb: 0.008, exp: 0.98 },
                station: { hemi: 0.015, amb: 0.010, exp: 1.00 },
-               derelict: { hemi: 0.012, amb: 0.008, exp: 0.96 } };
+               derelict: { hemi: 0.012, amb: 0.008, exp: 0.96 },
+               glass: { hemi: 0.010, amb: 0.007, exp: 0.97 } };
   function curMapId() {
     try { return (typeof DeadShiftW3 !== "undefined" && DeadShiftW3.currentMap && DeadShiftW3.currentMap()) || save.map || "quarry"; }
     catch (e) { return "quarry"; }
@@ -23956,7 +24844,7 @@ var DeadShiftDark = (function () {
   });
   apply();
   setInterval(apply, 150);
-  return { apply: apply, version: "WAVE 10 · BUILD 1.10.0 · PROTOCOL 3",
+  return { apply: apply, version: "WAVE 11 · BUILD 1.11.0 · PROTOCOL 3",
     state: function () { return { brightness: settings.brightness,
       hemi: hemiLight.intensity, amb: ambientLight.intensity,
       exposure: renderer.toneMappingExposure,
@@ -26173,6 +27061,7 @@ var W9ENV = (function () {
     quarry:   [2.6, 2.2, 0.16, 0.34],   /* big wet rock */
     station:  [1.4, 2.8, 0.42, 0.22],   /* hard sterile rooms */
     derelict: [3.2, 1.9, 0.24, 0.38],   /* steel hull */
+    glass:    [2.9, 2.0, 0.55, 0.36],   /* bright ice cavern */
     ship:     [0.7, 3.2, 0.50, 0.12],   /* small cabin */
     tight:    [0.5, 3.6, 0.30, 0.08]    /* corridors / vents */
   };
@@ -26409,7 +27298,20 @@ var W9ENV = (function () {
       stun: function (d, v) { noise(d, 0.8, 3800, 0.08 * v, "highpass");
         tone(d, 1046, 0.8, "square", 0.025 * v, 262); },
       retreat: function (d, v) { noise(d, 0.6, 5000, 0.035 * v, "highpass");
-        tone(d, 740, 0.5, "square", 0.014 * v, 698, 0, 0.15); } }
+        tone(d, 740, 0.5, "square", 0.014 * v, 698, 0, 0.15); } },
+    tallyman: { cap: "[coins counting", breath: function (d, v) {
+        tone(d, 2637, 0.07, "sine", 0.035 * v); tone(d, 3136, 0.06, "sine", 0.03 * v, null, 0.22);
+        noise(d, 0.3, 500, 0.03 * v, "bandpass", 0, 0.7); },
+      growl: function (d, v) {
+        for (var i = 0; i < 5; i++) tone(d, 2093 + i * 262, 0.06, "sine", 0.045 * v, null, i * 0.13);
+        tone(d, 196, 0.7, "triangle", 0.05 * v, 147, 0.05, 0.15); },
+      attack: function (d, v) {
+        for (var i = 0; i < 8; i++) tone(d, 3520 - i * 180, 0.05, "sine", 0.05 * v, null, i * 0.045);
+        noise(d, 0.35, 1800, 0.12 * v, "bandpass"); },
+      stun: function (d, v) { tone(d, 2637, 0.7, "sine", 0.05 * v, 1318);
+        noise(d, 0.6, 900, 0.07 * v, "bandpass"); },
+      retreat: function (d, v) { tone(d, 1568, 0.4, "sine", 0.035 * v, 1175, 0, 0.1);
+        tone(d, 131, 0.6, "triangle", 0.045 * v, 98, 0.08, 0.15); } }
   };
   VOCALS.twin = VOCALS.auditor;
   function vocal(id, kind, x, z) {
@@ -26651,7 +27553,7 @@ var W9ENV = (function () {
   setInterval(function () { safe(tick); }, 250);
 
   window.DeadShiftW10 = {
-    version: "WAVE 10 · BUILD 1.10.0 · PROTOCOL 3",
+    version: "WAVE 11 · BUILD 1.11.0 · PROTOCOL 3",
     state: function () {
       return { ready: S.ready, zone: S.zone, voices: S.voices,
                peakVoices: S.peakVoices, shipHum: !!S.ship,
@@ -26662,6 +27564,1794 @@ var W9ENV = (function () {
   };
 })();
 
+
+/* =====================================================================
+   WAVE 11 · MODULE B — THE TALLYMAN (8th monster, protocol 3 additive)
+   Insert inside the main IIFE AFTER Wave 10 sound (index.html ~L26663,
+   before "Start the render loop"), so every wrap below chains onto the
+   final versions of resetGame / X.stunTargets / X.danger / snapshots /
+   addPingMarker / guestApplyEvent. See w11-monster-notes.md for the
+   three small core edits that cannot be wrapped (damage cause text,
+   hazard-log row, motion-sensor point).
+
+   THE VERB — GREED. Every other monster keys off a body state:
+   Foreman sight/sound, Auditor gaze, Hush noise, Moth light,
+   Surgeon injury, Static nobody-watching, Twin Auditor gaze x2.
+   The Tallyman keys off a DECISION: unbanked loot value in your
+   hands + pack. Empty-handed you are beneath its notice. Carry
+   >= $125 of unbanked loot near it and it starts APPRAISING you
+   (audible counting, pans tilting your way); fill the appraisal
+   and it hunts the richest carrier. Counterplay is economic, not
+   athletic: drop the loot (it stops and counts the pile instead),
+   bank in smaller trips, split value across the crew, toss the
+   hot item to a teammate, or ping near it to make it count the
+   ping. It never steals, cracks or destroys loot.
+
+   Fairness caps (all hard): 25s grace; appraisal is proximity +
+   LOS gated (never omniscient); hunt 5.35 m/s capped 5.9 (light
+   sprint 6.5 escapes, heavy sprint 4.88 does not — dropping is
+   the intended answer); 0.65s windup, strike whiffs if you drop
+   below $75 during it; 22 damage; one strike then retreat +
+   7s appraisal cooldown; pad ring + spawn safe zone absolute;
+   habit bias read from W8 and applied at <= +6% appraisal rate
+   (half the +12% habit cap, mirroring W8's hearMult 1.06) —
+   never speed, never damage. No names, no voice, no recording:
+   targeting reads entry ids + loot values only.
+
+   Host/solo authoritative; guests mirror snap.w11mon + w11-mon events.
+   Additive wire data only: snap.w11mon, event kind "w11-mon".
+   ===================================================================== */
+var W11MON = (function () {
+  "use strict";
+  var VERSION = "WAVE 11 · BUILD 1.11.0 · PROTOCOL 3";
+
+  /* ---------------- tuning (single source of truth) ---------------- */
+  var CFG = {
+    grace: 25,                 // s before it can appraise (Hush/Moth 20, Surgeon 20, Static 12)
+    valueThreshold: 125,       // $ unbanked (hands+pack) to be appraisable at all
+    valueWhiff: 75,            // drop below this during windup -> strike whiffs
+    senseRange: 26,            // m appraisal range with LOS
+    senseRangeBlind: 9,        // m appraisal range through walls (coins clink)
+    appraiseRate: 0.23,        // meter/s at point blank, $125, walking (see rate fn)
+    appraiseDecay: 0.22,       // meter/s decay when not appraisable
+    wanderSpeed: 1.6, appraiseSpeed: 2.5, huntSpeed: 5.35, huntCap: 5.9,
+    tallySpeed: 3.4, retreatSpeed: 4.2,
+    windup: 0.65, strikeRange: 1.85, hitRange: 2.2, damage: 22,
+    retreatCooldown: 7,        // s appraisal capped at 0.35 after a strike/stun
+    tallyTime: 6,              // s counting a dropped pile
+    pingDistract: 2.0, pingCooldown: 15, pingRadius: 6,
+    switchMargin: 150,         // $ richer before it abandons a locked carrier
+    habitRateCap: 1.06,        // <= half the W8 +12% habit cap, rate only
+    spawnDays: { newMap: 2, derelict: 5, station: 6, quarry: 8 },
+    newMapId: "glass"          // Wave 11 Module A: The Glass Deep
+  };
+  var HAZARD = ["tallyman", "THE TALLYMAN",
+    "Counts unbanked loot, not people. Carry $125+ near it and it appraises you; " +
+    "drop the pile and it stops to count that instead. Bank small, split the take, " +
+    "or ping beside it. Glass Deep Day 2+ · Derelict Day 5+ · Station Day 6+ · Quarry Day 8+."];
+  var STR = {
+    sighting: "⚖ THE TALLYMAN — IT COUNTS WHAT YOU CARRY. DROP IT, BANK IT, OR RUN.",
+    lock: "⚖ THE TALLYMAN HAS YOUR TOTAL — DROP IT, BANK IT, OR RUN!",
+    tally: "⚖ IT'S COUNTING THE PILE — MOVE, OR TAKE IT BACK AND RUN",
+    distracted: "⚖ IT'S COUNTING THE PING — GO!",
+    hurt: "THE TALLYMAN COLLECTED (-%d) — IT ONLY WANTS WHAT YOU CARRY!",
+    failTitle: "The Tallyman <span class='bad'>balanced the books</span>",
+    failBody: "It never wanted you. It wanted the total. Drop the loot next time.",
+    forecast: "⚠ SHIFT FORECAST: THE TALLYMAN IS COUNTING ON THIS FLOOR"
+  };
+
+  function safe(fn, fb) { try { return fn(); } catch (e) { return fb; } }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function dist(ax, az, bx, bz) { return Math.hypot(ax - bx, az - bz); }
+  function isGuest() { return typeof mpIsGuest === "function" && mpIsGuest(); }
+  function isHost() { return typeof mpIsHost === "function" && mpIsHost(); }
+  function authoritative() { return !isGuest(); }
+  function playing() { return typeof gameState !== "undefined" && gameState === "playing"; }
+  function elapsed() { return typeof missionElapsed === "function" ? missionElapsed() : 0; }
+  function dayNow() {
+    return safe(function () { return (shiftCfg && shiftCfg.day) || save.day || 1; }, 1);
+  }
+  function mapNow() {
+    return safe(function () {
+      return (window.DeadShiftW3 && window.DeadShiftW3.currentMap()) ||
+             (shiftCfg && shiftCfg.mapId) || save.map || "quarry";
+    }, "quarry");
+  }
+  function reduceMotionOn() {
+    return safe(function () { return !!(settings && settings.reduceMotion); }, false);
+  }
+  function flashReduced() {
+    /* core var flashReduceOn (a local fn of that name would shadow it) */
+    return typeof flashReduceOn !== "undefined" && !!flashReduceOn;
+  }
+
+  /* ---------------- spawn roster ----------------
+     The Glass Deep ("glass", Module A) is its home floor (Day 2+:
+     one day to learn the map; full glass roster lands Day 5).
+     Older maps get it late, after their signature monsters, so it
+     reads as escalation rather than roster clutter. An unknown map
+     id is treated as the new map, so this works before the map
+     module lands; configure({newMapId}) pins it explicitly. */
+  var KNOWN_MAPS = { quarry: 1, station: 1, derelict: 1 };
+  function isNewMap(mapId) {
+    if (CFG.newMapId) return mapId === CFG.newMapId;
+    return !KNOWN_MAPS[mapId];
+  }
+  function rosterFor(mapId, day) {
+    day = day | 0;
+    if (isNewMap(mapId)) return day >= CFG.spawnDays.newMap;
+    return day >= (CFG.spawnDays[mapId] || 99);
+  }
+
+  /* ---------------- model (procedural, pitch-black readable) ----------------
+     A hunched porter: ledger-apron torso, abacus frame on its back,
+     balance beam across the shoulders with two swinging coin pans,
+     tally-stick fingers, sack of counted things. Amber tally marks
+     + coin-disc eyes are the silhouette cue (no lamp: that is the
+     Moth's verb). Local +z is forward; yaw = atan2(dx,dz). */
+  function ledgerTexture() {
+    var c = document.createElement("canvas"); c.width = c.height = 128;
+    var g = c.getContext("2d");
+    g.fillStyle = "#4a3b26"; g.fillRect(0, 0, 128, 128);
+    g.strokeStyle = "rgba(255,181,46,.85)"; g.lineWidth = 3; g.lineCap = "round";
+    for (var row = 0; row < 5; row++) for (var grp = 0; grp < 3; grp++) {
+      var x = 14 + grp * 40, y = 16 + row * 24;
+      for (var i = 0; i < 4; i++) { g.beginPath(); g.moveTo(x + i * 6, y); g.lineTo(x + i * 6, y + 14); g.stroke(); }
+      g.beginPath(); g.moveTo(x - 3, y + 12); g.lineTo(x + 22, y + 2); g.stroke(); // fifth stroke
+    }
+    var t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  }
+  function buildTallyman() {
+    var g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+    function smat(color, rough, metal, emissive, ei) {
+      return new THREE.MeshStandardMaterial({ color: color, roughness: rough == null ? 0.85 : rough,
+        metalness: metal || 0, emissive: emissive || 0x000000, emissiveIntensity: ei || 0 });
+    }
+    function add(geo, m, x, y, z, parent) {
+      var mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z);
+      mesh.castShadow = true; (parent || body).add(mesh); return mesh;
+    }
+    var coat = smat(0x3d3423, 0.95), skin = smat(0x9a8a72, 0.65),
+        brass = smat(0x8a6a2a, 0.35, 0.85), iron = smat(0x2c2c30, 0.5, 0.7),
+        coin = smat(0xc9a227, 0.3, 0.9, 0xffb52e, 0.35),
+        eyeM = smat(0x201404, 0.3, 0.4, 0xffb52e, 1.6);
+    /* hunched torso + ledger apron */
+    var torso = add(new THREE.CapsuleGeometry(0.30, 0.72, 6, 14), coat, 0, 1.18, 0);
+    torso.rotation.x = 0.38;
+    var apron = add(new THREE.PlaneGeometry(0.52, 0.78),
+      new THREE.MeshStandardMaterial({ map: ledgerTexture(), roughness: 0.9,
+        emissive: 0x2a1c08, emissiveIntensity: 0.35 }), 0, 1.05, 0.30);
+    apron.rotation.x = 0.30;
+    var skirt = add(new THREE.CylinderGeometry(0.32, 0.48, 0.8, 14, 1, true), coat, 0, 0.55, -0.06);
+    skirt.rotation.x = 0.12;
+    /* head: bowed, coin-disc eyes, counting mouth */
+    var head = new THREE.Group(); head.position.set(0, 1.72, 0.26); body.add(head);
+    var skull = add(new THREE.SphereGeometry(0.20, 18, 14), skin, 0, 0, 0, head);
+    skull.scale.set(0.9, 1.15, 0.95);
+    add(new THREE.CylinderGeometry(0.23, 0.25, 0.10, 14), coat, 0, 0.20, -0.02, head); // porter cap
+    [-0.075, 0.075].forEach(function (x) {
+      var e = add(new THREE.CylinderGeometry(0.032, 0.032, 0.012, 12), eyeM, x, 0.03, 0.185, head);
+      e.rotation.x = Math.PI / 2;
+    });
+    var jaw = add(new THREE.BoxGeometry(0.16, 0.05, 0.10), skin, 0, -0.16, 0.10, head);
+    /* balance beam + pans (the readable silhouette) */
+    var beam = new THREE.Group(); beam.position.set(0, 1.86, -0.05); body.add(beam);
+    var bar = add(new THREE.CylinderGeometry(0.022, 0.022, 1.7, 8), brass, 0, 0, 0, beam);
+    bar.rotation.z = Math.PI / 2;
+    add(new THREE.ConeGeometry(0.05, 0.16, 8), brass, 0, 0.10, 0, beam);
+    function pan(side) {
+      var pivot = new THREE.Group(); pivot.position.set(side * 0.82, 0, 0); beam.add(pivot);
+      [-0.09, 0.09].forEach(function (off) {
+        var chain = add(new THREE.CylinderGeometry(0.006, 0.006, 0.34, 5), iron, off, -0.17, 0, pivot);
+        chain.rotation.z = off > 0 ? 0.26 : -0.26;
+      });
+      var dish = add(new THREE.CylinderGeometry(0.17, 0.10, 0.05, 16), brass, 0, -0.36, 0, pivot);
+      dish.rotation.x = 0.06;
+      for (var i = 0; i < 7; i++)
+        add(new THREE.CylinderGeometry(0.035, 0.035, 0.012, 10), coin,
+          (Math.random() - 0.5) * 0.16, -0.325 + (i > 4 ? 0.014 : 0),
+          (Math.random() - 0.5) * 0.16, pivot);
+      return pivot;
+    }
+    var panL = pan(-1), panR = pan(1);
+    /* abacus frame on the back, beads slide while it counts */
+    var abacus = new THREE.Group(); abacus.position.set(0, 1.35, -0.34);
+    abacus.rotation.x = -0.18; body.add(abacus);
+    add(new THREE.BoxGeometry(0.56, 0.05, 0.04), iron, 0, 0.30, 0, abacus);
+    add(new THREE.BoxGeometry(0.56, 0.05, 0.04), iron, 0, -0.30, 0, abacus);
+    var beads = [];
+    for (var r = 0; r < 4; r++) {
+      var rod = add(new THREE.CylinderGeometry(0.008, 0.008, 0.52, 6), brass, 0, 0.20 - r * 0.135, 0, abacus);
+      rod.rotation.z = Math.PI / 2;
+      for (var bIdx = 0; bIdx < 5; bIdx++)
+        beads.push(add(new THREE.SphereGeometry(0.032, 10, 8), r % 2 ? coin : brass,
+          -0.20 + bIdx * 0.10, 0.20 - r * 0.135, 0, abacus));
+    }
+    /* sack of counted things, dragging low */
+    var sack = add(new THREE.SphereGeometry(0.30, 14, 12), smat(0x54432a, 1), 0.34, 0.42, -0.30);
+    sack.scale.set(1, 1.25, 1);
+    /* arms: over-long, tally-stick fingers */
+    function limb(x, y, len, r, rz, mat) {
+      var pivot = new THREE.Group(); pivot.position.set(x, y, 0.05);
+      pivot.rotation.z = rz; body.add(pivot);
+      add(new THREE.CapsuleGeometry(r, len, 4, 10), mat, 0, -len / 2, 0, pivot);
+      return pivot;
+    }
+    var armL = limb(-0.36, 1.48, 0.95, 0.075, 0.20, coat);
+    var armR = limb(0.36, 1.48, 0.95, 0.075, -0.20, coat);
+    [armL, armR].forEach(function (arm) {
+      add(new THREE.SphereGeometry(0.085, 10, 8), skin, 0, -1.02, 0, arm);
+      for (var f = -2; f <= 2; f++) {
+        var stick = add(new THREE.CylinderGeometry(0.011, 0.008, 0.24, 5), skin,
+          f * 0.035, -1.16, 0.03, arm);
+        stick.rotation.x = 0.5; stick.rotation.z = f * 0.12;
+      }
+    });
+    var legL = limb(-0.16, 0.82, 0.72, 0.095, 0.05, iron);
+    var legR = limb(0.16, 0.82, 0.72, 0.095, -0.05, iron);
+    /* faint amber presence glow (Surgeon/Static do the same) */
+    var glow = null;
+    safe(function () {
+      glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffb52e,
+        transparent: true, opacity: 0.20, depthWrite: false,
+        blending: THREE.AdditiveBlending }));
+      glow.scale.set(1.5, 1.9, 1); glow.position.y = 1.35; g.add(glow);
+    });
+    g.visible = false;
+    if (typeof scene !== "undefined" && scene) scene.add(g);
+    return { group: g, body: body, head: head, jaw: jaw, beam: beam,
+             panL: panL, panR: panR, beads: beads, armL: armL, armR: armR,
+             legL: legL, legR: legR, sack: sack, glow: glow };
+  }
+
+  /* ---------------- entity ---------------- */
+  function P(c, r) {
+    return (typeof tileX === "function") ? { x: tileX(c), z: tileZ(r) }
+                                         : { x: (c - 28.5) * 2, z: (r - 11) * 2 };
+  }
+  /* All current maps share the 58x23 anchor layout; homes sit deep,
+     away from pad (13,15) and spawn. Integrator may override. */
+  var HOMES = [P(46, 9), P(46, 17), P(31, 3), P(52, 12)];
+  var model = (typeof THREE !== "undefined") ? safe(buildTallyman, null) : null;
+  var b = {
+    id: "tallyman", name: "THE TALLYMAN", kind: "tallyman",
+    m: model, group: model ? model.group : null,
+    home: HOMES, chestY: 1.55, dmg: CFG.damage,
+    active: false, state: "wander",
+    pos: (typeof THREE !== "undefined") ? new THREE.Vector3(HOMES[0].x, 0, HOMES[0].z)
+                                        : { x: HOMES[0].x, y: 0, z: HOMES[0].z },
+    yaw: 0, speed: 0, speedCurrent: 0, stunTimer: 0, windup: 0,
+    cooldown: 0, path: [], repathAt: 0, stuck: 0, anim: 0,
+    targetId: null, targetValue: 0, trackedItems: [], lastKnown: null,
+    tallyPoint: null, tallyTimer: 0, distractTimer: 0, pingCdUntil: 0,
+    searchTimer: 0, wanderGoal: null, switchAt: 0, cueAt: 0,
+    seenThisShift: false, wasStunned: false, net: null, observed: false
+  };
+  var appraisal = {};   // entryId -> meter 0..1 (ids only, never names)
+  var customValueFn = null;
+
+  function itemById(id) {
+    if (id === null || id === undefined) return null;
+    return safe(function () { return lootItems[id] || null; }, null);
+  }
+  /* Unbanked value a carrier is worth to it: hands + pack.
+     Two-person cargo: the secondary holder may carry no carryingId
+     on some clients, so the physical module can add its share via
+     configure({valueBonusFn}) — counted once per holder, capped. */
+  function valueOfEntry(entry) {
+    if (!entry || entry._w11old) return { value: 0, items: [] };
+    var v = 0, items = [];
+    [entry.carryingId, entry.packId].forEach(function (id) {
+      var it = itemById(id);
+      if (it && it.state === "carried") { v += it.value || 0; items.push(it.id); }
+    });
+    if (customValueFn) v += clamp(safe(function () {
+      return customValueFn(entry) || 0;
+    }, 0), 0, 400);
+    return { value: v, items: items };
+  }
+  function habitRateMult() {
+    /* Respect the W8 habit cap: read-only, sprint bias only,
+       half-weight, hard-clamped to +6% appraisal rate. */
+    var bias = safe(function () {
+      return window.DeadShiftW8MON._test.biases();
+    }, null);
+    if (!bias) return 1;
+    return clamp(1 + clamp(bias.sprint || 0, 0, 0.12) * 0.5, 1, CFG.habitRateCap);
+  }
+  function appraisalRate(entry, value, d, los) {
+    if (value < CFG.valueThreshold) return 0;
+    if (d > CFG.senseRange) return 0;
+    if (!los && d > CFG.senseRangeBlind) return 0;
+    var prox = clamp(1.15 - d / CFG.senseRange, 0.12, 1.15);
+    var greed = 0.55 + Math.min(1.1, (value - CFG.valueThreshold) / 350);
+    var gait = entry.crouching && !entry.moving ? 0.45
+             : entry.sprinting && entry.moving ? 1.35
+             : entry.heavy && entry.moving ? 1.2 : 1;
+    return CFG.appraiseRate * prox * greed * gait * habitRateMult() * (los ? 1 : 0.55);
+  }
+
+  /* ---------------- audio identity ----------------
+     Counting, not growling: coin clinks in a slow 1-2-3-4-5 tally
+     rhythm, abacus bead clicks, a low abacus-frame creak. Uses
+     W10's spatial vocal path if the integrator adds VOCALS.tallyman
+     (exact snippet in notes; VOCAL_DEF below is that definition),
+     else an equivalent local pan + occlusion-lowpass synth. */
+  var VOCAL_DEF = {
+    cap: "[coins counting",
+    breath: function (d, v, tone, noise) {
+      tone(d, 2637, 0.07, "sine", 0.035 * v); tone(d, 3136, 0.06, "sine", 0.03 * v, null, 0.22);
+      noise(d, 0.3, 500, 0.03 * v, "bandpass", 0, 0.7); },
+    growl: function (d, v, tone, noise) {
+      for (var i = 0; i < 5; i++) tone(d, 2093 + i * 262, 0.06, "sine", 0.045 * v, null, i * 0.13);
+      tone(d, 196, 0.7, "triangle", 0.05 * v, 147, 0.05, 0.15); },
+    attack: function (d, v, tone, noise) {
+      for (var i = 0; i < 8; i++) tone(d, 3520 - i * 180, 0.05, "sine", 0.05 * v, null, i * 0.045);
+      noise(d, 0.35, 1800, 0.12 * v, "bandpass"); },
+    stun: function (d, v, tone, noise) {
+      tone(d, 2637, 0.7, "sine", 0.05 * v, 1318);
+      noise(d, 0.6, 900, 0.07 * v, "bandpass"); },
+    retreat: function (d, v, tone, noise) {
+      tone(d, 1568, 0.4, "sine", 0.035 * v, 1175, 0, 0.1);
+      tone(d, 131, 0.6, "triangle", 0.045 * v, 98, 0.08, 0.15); }
+  };
+  function captionsOn() {
+    return safe(function () {
+      var raw = JSON.parse(window.localStorage.getItem("deadShiftA11yV1") || "null");
+      return !!(raw && raw.captions);
+    }, false);
+  }
+  function caption(text, ms) {
+    if (!captionsOn() || typeof document === "undefined") return;
+    var el = document.getElementById("w4-captions"); if (!el) return;
+    el.textContent = text; el.classList.add("show");
+    clearTimeout(caption._t);
+    caption._t = setTimeout(function () { el.classList.remove("show"); }, ms || 2400);
+  }
+  function bearing(x, z) {
+    var dx = x - player.pos.x, dz = z - player.pos.z;
+    var fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    var dot = (fx * dx + fz * dz) / (Math.hypot(dx, dz) || 1);
+    var cross = fx * dz - fz * dx;
+    if (dot > 0.7) return "ahead";
+    if (dot < -0.7) return "behind you";
+    return cross > 0 ? "to your left" : "to your right";
+  }
+  function cue(kind, x, z) {
+    x = x == null ? b.pos.x : x; z = z == null ? b.pos.z : z;
+    /* Preferred: Wave 10 spatial bus (pan + occlusion + reverb). */
+    var viaW10 = safe(function () {
+      if (!window.DeadShiftW10 || !window.DeadShiftW10.vocal) return false;
+      return window.DeadShiftW10.vocal("tallyman", kind, x, z);
+    }, false);
+    if (viaW10) return true;
+    /* Fallback: same spatial maths as W10 spatial(), into masterGain. */
+    if (typeof audioCtx === "undefined" || !audioCtx ||
+        typeof masterGain === "undefined" || !masterGain) return false;
+    if (typeof muted !== "undefined" && muted) return false;
+    if (!playing() || typeof player === "undefined") return false;
+    var d = dist(x, z, player.pos.x, player.pos.z);
+    var vol = clamp(1 - d / (kind === "breath" ? 26 : 38), 0, 1);
+    vol = vol * vol * (3 - 2 * vol);
+    if (vol <= 0.008) return false;
+    var occ = d > 4 && safe(function () { return !hasLOS(player.pos.x, player.pos.z, x, z); }, false);
+    var fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+    var pan = d > 0.1 ? clamp((fx * (z - player.pos.z) - fz * (x - player.pos.x)) / d, -0.9, 0.9) : 0;
+    var dest = safe(function () {
+      var g = audioCtx.createGain(); g.gain.value = vol * (occ ? 0.45 : 1);
+      var lp = audioCtx.createBiquadFilter(); lp.type = "lowpass";
+      lp.frequency.value = occ ? 520 : 9000;
+      g.connect(lp);
+      if (audioCtx.createStereoPanner) {
+        var p = audioCtx.createStereoPanner(); p.pan.value = pan;
+        lp.connect(p); p.connect(masterGain);
+      } else lp.connect(masterGain);
+      return g;
+    }, null);
+    if (!dest) return false;
+    function tone(dst, freq, dur, type, gain, slide, delay) {
+      safe(function () {
+        var t = audioCtx.currentTime + (delay || 0);
+        var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = type; o.frequency.setValueAtTime(freq, t);
+        if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, slide), t + dur);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g); g.connect(dst); o.start(t); o.stop(t + dur + 0.05);
+      });
+    }
+    function noise(dst, dur, freq, gain, type, delay) {
+      safe(function () {
+        if (typeof noiseBuffer !== "undefined" && !noiseBuffer &&
+            typeof ensureNoiseBuffer === "function") ensureNoiseBuffer();
+        var src = audioCtx.createBufferSource(); src.buffer = noiseBuffer;
+        src.loop = true;
+        var f = audioCtx.createBiquadFilter(); f.type = type || "bandpass";
+        f.frequency.value = freq;
+        var g = audioCtx.createGain(), t = audioCtx.currentTime + (delay || 0);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        src.connect(f); f.connect(g); g.connect(dst);
+        src.start(t); src.stop(t + dur + 0.05);
+      });
+    }
+    (VOCAL_DEF[kind] || VOCAL_DEF.breath)(dest, 1, tone, noise);
+    if (d < 20 && kind !== "breath")
+      caption(VOCAL_DEF.cap + " — " + bearing(x, z) + "]");
+    return true;
+  }
+  function broadcast(sub, extra) {
+    if (!isHost() || typeof mpBroadcast !== "function") return;
+    var obj = { t: "event", kind: "w11-mon", sub: sub,
+                x: +b.pos.x.toFixed(2), z: +b.pos.z.toFixed(2) };
+    if (extra) for (var k in extra) obj[k] = extra[k];
+    safe(function () { mpBroadcast(obj); });
+  }
+  function announce(sub, kind) { cue(kind); broadcast(sub); }
+
+  /* ---------------- movement (Surgeon/Static pattern) ---------------- */
+  function clearAt(x, z) {
+    return safe(function () {
+      if (typeof navPointClear === "function") return navPointClear(x, z, 0.42);
+      return !collides(x, z);
+    }, true);
+  }
+  function moveToward(tx, tz, speed, dt) {
+    b.repathAt -= dt;
+    if (b.repathAt <= 0 || !b.path.length) {
+      b.repathAt = 0.9;
+      b.path = safe(function () { return findPath(b.pos.x, b.pos.z, tx, tz) || []; }, []);
+    }
+    var goal = b.path.length ? b.path[0] : { x: tx, z: tz };
+    var dx = goal.x - b.pos.x, dz = goal.z - b.pos.z, d = Math.hypot(dx, dz);
+    if (d < 0.35 && b.path.length) { b.path.shift(); b.speed = speed; return false; }
+    if (d > 0.01) {
+      var ox = b.pos.x, oz = b.pos.z;
+      var nx = b.pos.x + dx / d * speed * dt, nz = b.pos.z + dz / d * speed * dt;
+      if (!safe(function () { return collides(nx, b.pos.z); }, false)) b.pos.x = nx;
+      if (!safe(function () { return collides(b.pos.x, nz); }, false)) b.pos.z = nz;
+      var want = Math.atan2(dx, dz);
+      b.yaw = safe(function () { return angleLerp(b.yaw, want, Math.min(1, dt * 6)); }, want);
+      if (Math.hypot(b.pos.x - ox, b.pos.z - oz) < speed * dt * 0.25) {
+        b.stuck += dt;
+        if (b.stuck > 0.55) {           // never wedge on a prop
+          b.stuck = 0; b.path = []; b.repathAt = 0;
+          for (var rr = 0.5; rr <= 3.2; rr += 0.45) {
+            var done = false;
+            for (var aa = 0; aa < 12 && !done; aa++) {
+              var cx = b.pos.x + Math.cos(aa / 12 * 6.283) * rr;
+              var cz = b.pos.z + Math.sin(aa / 12 * 6.283) * rr;
+              if (clearAt(cx, cz)) { b.pos.x = cx; b.pos.z = cz; done = true; }
+            }
+            if (done) break;
+          }
+        }
+      } else b.stuck = 0;
+    }
+    b.speed = speed;
+    return dist(tx, tz, b.pos.x, b.pos.z) < 0.7;
+  }
+  function faceToward(x, z, dt) {
+    var want = Math.atan2(x - b.pos.x, z - b.pos.z);
+    b.yaw = safe(function () { return angleLerp(b.yaw, want, Math.min(1, dt * 5)); }, want);
+  }
+  function onSafeGround(e) {
+    return safe(function () {
+      return entryOnPad(e) || inSpawnSafeZone(e.pos.x, e.pos.z);
+    }, false);
+  }
+  function farHome() {
+    var crew = safe(function () { return livingCrew(); }, []);
+    var best = b.home[0], bestD = -1;
+    b.home.forEach(function (h) {
+      var d = Math.min.apply(null, crew.map(function (e) {
+        return dist(e.pos.x, e.pos.z, h.x, h.z);
+      }).concat([99]));
+      if (d > bestD) { bestD = d; best = h; }
+    });
+    return best;
+  }
+  function retreat(why) {
+    var h = farHome();
+    b.state = "retreat"; b.wanderGoal = { x: h.x, z: h.z };
+    b.path = []; b.repathAt = 0; b.windup = 0;
+    b.targetId = null; b.trackedItems = [];
+    b.cooldown = Math.max(b.cooldown, CFG.retreatCooldown);
+    for (var id in appraisal) appraisal[id] = Math.min(appraisal[id], 0.35);
+    announce("retreat", "retreat");
+    b.lastReason = why || "retreat";
+  }
+  function sighting() {
+    if (b.seenThisShift || typeof player === "undefined") return;
+    var d = dist(player.pos.x, player.pos.z, b.pos.x, b.pos.z);
+    if (d < 20 && safe(function () {
+      return hasLOS(player.pos.x, player.pos.z, b.pos.x, b.pos.z);
+    }, false)) {
+      b.seenThisShift = true;
+      safe(function () {
+        if (!save.sightings || typeof save.sightings !== "object") save.sightings = {};
+        save.sightings.tallyman = (save.sightings.tallyman | 0) + 1;
+        persistSave();
+      });
+      cue("growl");
+      if (typeof toast === "function") toast(STR.sighting, 4200);
+    }
+  }
+
+  /* ---------------- host-authoritative AI ----------------
+     States: wander -> appraise -> hunt -> windup(strike) -> retreat
+             hunt -> tally (dropped pile) -> wander/appraise
+             any  -> distracted (ping) -> previous-ish (wander/hunt)
+             hunt -> search (target banked/dead/safe) -> wander     */
+  function crewList() {
+    var crew = safe(function () { return livingCrew() || []; }, []);
+    return crew.filter(function (e) { return e && !e.downed && !e.dead && !onSafeGround(e); });
+  }
+  function entryById(crew, id) {
+    for (var i = 0; i < crew.length; i++) if (crew[i].id === id) return crew[i];
+    return null;
+  }
+  function lockOn(entry, value, items) {
+    b.state = "hunt"; b.targetId = entry.id; b.targetValue = value;
+    b.trackedItems = items.slice(); b.switchAt = elapsed() + 4;
+    b.path = []; b.repathAt = 0;
+    announce("lock", "growl");
+    if (entry.isLocal && typeof toast === "function") toast(STR.lock, 3200);
+    else if (isHost()) safe(function () {
+      mpSendToEntry(entry, { t: "event", kind: "toast", msg: STR.lock, ms: 3200 });
+    });
+  }
+  function tickAI(dt, now) {
+    if (!b.active) return;
+    b.cooldown = Math.max(0, b.cooldown - dt);
+    if (b.stunTimer > 0) {
+      b.stunTimer = Math.max(0, b.stunTimer - dt);
+      b.wasStunned = true; b.speed = 0; b.windup = 0;
+      if (b.stunTimer <= 0 && b.wasStunned) { b.wasStunned = false; retreat("stunned"); }
+      return;
+    }
+    if (!playing() || elapsed() < CFG.grace) { b.speed = 0; return; }
+    sighting();
+    var crew = crewList();
+    if (!crew.length) { b.speed = 0; return; }
+
+    /* --- appraisal bookkeeping for every carrier --- */
+    var richest = null;
+    crew.forEach(function (e) {
+      var got = valueOfEntry(e), d = dist(e.pos.x, e.pos.z, b.pos.x, b.pos.z);
+      var los = d <= 1.4 || safe(function () {
+        return hasLOS(b.pos.x, b.pos.z, e.pos.x, e.pos.z);
+      }, false);
+      var rate = appraisalRate(e, got.value, d, los);
+      var meter = appraisal[e.id] || 0;
+      meter = rate > 0 ? meter + rate * dt : meter - CFG.appraiseDecay * dt;
+      if (b.cooldown > 0) meter = Math.min(meter, 0.35);
+      appraisal[e.id] = clamp(meter, 0, 1);
+      if (got.value >= CFG.valueThreshold &&
+          (!richest || got.value > richest.value))
+        richest = { entry: e, value: got.value, items: got.items, d: d,
+                    meter: appraisal[e.id] };
+    });
+    /* forget meters for crew who left / banked everything */
+    Object.keys(appraisal).forEach(function (id) {
+      if (!entryById(crew, id)) delete appraisal[id];
+    });
+
+    /* --- distracted by a ping: it counts the marker, not you --- */
+    if (b.state === "distracted") {
+      b.speed = 0; b.distractTimer -= dt;
+      if (b.tallyPoint) faceToward(b.tallyPoint.x, b.tallyPoint.z, dt);
+      if (b.distractTimer <= 0) {
+        var back = b.targetId && entryById(crew, b.targetId);
+        b.state = back ? "hunt" : "wander"; b.path = []; b.repathAt = 0;
+      }
+      return;
+    }
+
+    /* --- counting a dropped pile --- */
+    if (b.state === "tally") {
+      var pile = b.trackedItems.map(itemById).filter(function (it) {
+        return it && it.state === "world";
+      })[0];
+      var picker = richest && richest.items.some(function (id) {
+        return b.trackedItems.indexOf(id) >= 0;
+      }) ? richest : null;
+      if (picker) {           // someone took it back: resume, not instant
+        appraisal[picker.entry.id] = Math.max(appraisal[picker.entry.id] || 0, 0.55);
+        b.state = "appraise"; b.tallyPoint = null; b.path = []; b.repathAt = 0;
+        announce("resume", "growl");
+        return;
+      }
+      if (!pile) { b.state = "wander"; b.tallyPoint = null; return; }
+      var px = pile.group.position.x, pz = pile.group.position.z;
+      if (dist(px, pz, b.pos.x, b.pos.z) > 1.6) {
+        moveToward(px, pz, CFG.tallySpeed, dt);
+      } else {
+        b.speed = 0; faceToward(px, pz, dt); b.tallyTimer -= dt;
+        if (now > b.cueAt) { b.cueAt = now + 1100; cue("breath"); }
+        if (b.tallyTimer <= 0) {
+          b.state = "wander"; b.tallyPoint = null; b.trackedItems = [];
+          b.cooldown = Math.max(b.cooldown, 3);
+        }
+      }
+      return;
+    }
+
+    /* --- hunt / strike --- */
+    if (b.state === "hunt" || b.windup > 0) {
+      var target = entryById(crew, b.targetId);
+      if (!target) {          // downed, dead, on pad, in spawn room
+        b.state = "search"; b.searchTimer = 5; b.targetId = null;
+        b.path = []; b.repathAt = 0; return;
+      }
+      var got2 = valueOfEntry(target);
+      b.targetValue = got2.value;
+      if (got2.items.length) b.trackedItems = got2.items.slice();
+      if (got2.value < CFG.valueWhiff) {
+        /* The counterplay worked. If the loot is on the floor, it
+           counts the pile; if it was banked, it searches and sulks. */
+        var dropped = b.trackedItems.map(itemById).some(function (it) {
+          return it && it.state === "world";
+        });
+        b.windup = 0; b.targetId = null;
+        if (dropped) {
+          b.state = "tally"; b.tallyTimer = CFG.tallyTime;
+          b.path = []; b.repathAt = 0;
+          announce("tally", "breath");
+          if (target.isLocal && typeof toast === "function") toast(STR.tally, 3000);
+          else if (isHost()) safe(function () {
+            mpSendToEntry(target, { t: "event", kind: "toast", msg: STR.tally, ms: 3000 });
+          });
+        } else {
+          b.state = "search"; b.searchTimer = 5; b.path = []; b.repathAt = 0;
+          announce("lost", "retreat");
+        }
+        return;
+      }
+      /* richer carrier steals the lock, with margin + cadence */
+      if (richest && richest.entry.id !== b.targetId &&
+          richest.value >= got2.value + CFG.switchMargin &&
+          richest.meter >= 1 && elapsed() >= b.switchAt) {
+        lockOn(richest.entry, richest.value, richest.items);
+        return;
+      }
+      var tp = target.pos, dT = dist(tp.x, tp.z, b.pos.x, b.pos.z);
+      b.lastKnown = { x: tp.x, z: tp.z };
+      if (now > b.cueAt && dT < 26) { b.cueAt = now + 1500; cue("breath"); }
+      var padD = safe(function () { return dist(b.pos.x, b.pos.z, PAD.x, PAD.z); }, 99);
+      if (b.windup > 0) {
+        b.speed = 0; faceToward(tp.x, tp.z, dt); b.windup += dt;
+        if (b.windup >= CFG.windup) {
+          b.windup = 0;
+          var stillRich = valueOfEntry(target).value >= CFG.valueWhiff;
+          var inReach = dist(tp.x, tp.z, b.pos.x, b.pos.z) <= CFG.hitRange &&
+            (dT < 1.2 || safe(function () {
+              return hasLOS(b.pos.x, b.pos.z, tp.x, tp.z);
+            }, false));
+          announce("attack", "attack");
+          if (stillRich && inReach && padD >= 3.0 && !onSafeGround(target))
+            safe(function () {
+              damageEntry(target, CFG.damage, b.pos.x, b.pos.z, "tallyman");
+            });
+          retreat(stillRich && inReach ? "struck" : "whiffed");
+        }
+        return;
+      }
+      if (dT <= CFG.strikeRange && padD >= 3.0) {
+        b.windup = 0.0001; b.speed = 0;   // counts UP like Surgeon/Static
+        announce("windup", "growl");
+        return;
+      }
+      var speed = Math.min(CFG.huntCap,
+        CFG.huntSpeed * safe(function () { return shiftCfg.speedMult || 1; }, 1));
+      moveToward(tp.x, tp.z, speed, dt);
+      return;
+    }
+
+    /* --- retreat / search / appraise / wander --- */
+    if (b.state === "retreat") {
+      if (!b.wanderGoal || moveToward(b.wanderGoal.x, b.wanderGoal.z, CFG.retreatSpeed, dt)) {
+        b.state = "wander"; b.wanderGoal = null;
+      }
+      return;
+    }
+    if (b.state === "search") {
+      b.searchTimer -= dt;
+      if (b.lastKnown && dist(b.lastKnown.x, b.lastKnown.z, b.pos.x, b.pos.z) > 1.2)
+        moveToward(b.lastKnown.x, b.lastKnown.z, CFG.appraiseSpeed, dt);
+      else { b.speed = 0; b.yaw += dt * 0.9; }   // counting the corners
+      if (b.searchTimer <= 0) { b.state = "wander"; b.lastKnown = null; }
+      return;
+    }
+    if (richest && richest.meter >= 1 && b.cooldown <= 0) {
+      lockOn(richest.entry, richest.value, richest.items);
+      return;
+    }
+    if (richest && richest.meter > 0.25) {
+      /* Appraising: slow approach + counting that speeds up as the
+         meter fills. This IS the telegraph — leave, drop, or bank. */
+      b.state = "appraise";
+      if (now > b.cueAt) {
+        b.cueAt = now + Math.max(650, 1700 - richest.meter * 1000);
+        cue("breath");
+      }
+      if (richest.d > 4.5)
+        moveToward(richest.entry.pos.x, richest.entry.pos.z, CFG.appraiseSpeed, dt);
+      else { b.speed = 0; faceToward(richest.entry.pos.x, richest.entry.pos.z, dt); }
+      return;
+    }
+    b.state = "wander";
+    if (!b.wanderGoal || moveToward(b.wanderGoal.x, b.wanderGoal.z, CFG.wanderSpeed, dt)) {
+      var h = b.home[Math.random() * b.home.length | 0];
+      b.wanderGoal = { x: h.x + (Math.random() - 0.5) * 6, z: h.z + (Math.random() - 0.5) * 6 };
+      if (!clearAt(b.wanderGoal.x, b.wanderGoal.z)) b.wanderGoal = { x: h.x, z: h.z };
+      b.path = []; b.repathAt = 0;
+    }
+    if (now > b.cueAt && typeof player !== "undefined" &&
+        dist(player.pos.x, player.pos.z, b.pos.x, b.pos.z) < 18) {
+      b.cueAt = now + 4200; cue("breath");
+    }
+  }
+
+  /* Ping interaction (host/solo only, via addPingMarker wrap):
+     a ping landing within 6m makes it stop and count the marker
+     for 2s. 15s crew-wide cooldown — a tool, not a stun-lock.
+     Chat deliberately does nothing: comms are never punished. */
+  var lastPingAt = 0, lastPingPos = null;
+  function onPing(x, z) {
+    if (!authoritative() || !b.active || !playing()) return false;
+    if (b.stunTimer > 0 || b.windup > 0) return false;
+    if (elapsed() < CFG.grace) return false;
+    if (dist(x, z, b.pos.x, b.pos.z) > CFG.pingRadius) return false;
+    if (elapsed() < b.pingCdUntil) return false;
+    b.pingCdUntil = elapsed() + CFG.pingCooldown;
+    b.state = "distracted"; b.distractTimer = CFG.pingDistract;
+    b.tallyPoint = { x: x, z: z }; b.speed = 0; b.path = [];
+    announce("distracted", "growl");
+    if (typeof toast === "function") toast(STR.distracted, 2400);
+    if (isHost()) safe(function () {
+      mpBroadcast({ t: "event", kind: "toast", msg: STR.distracted, ms: 2400 });
+    });
+    return true;
+  }
+
+  /* ---------------- guest mirror + animation ---------------- */
+  var STATE_CODES = ["wander", "appraise", "hunt", "tally", "distracted", "retreat", "search"];
+  function guestTick(dt) {
+    if (b.net) {
+      var k = Math.min(1, dt * 9);
+      b.pos.x += (b.net[0] - b.pos.x) * k;
+      b.pos.z += (b.net[1] - b.pos.z) * k;
+      b.yaw = safe(function () { return angleLerp(b.yaw, b.net[2], Math.min(1, dt * 10)); }, b.net[2]);
+      b.stunTimer = b.net[3] || 0;
+      b.speed = b.net[4] || 0;
+      b.state = STATE_CODES[b.net[5]] || "wander";
+      b.windup = b.net[6] ? CFG.windup * 0.5 : 0;
+    }
+    sighting();
+  }
+  function animate(dt, now) {
+    if (!b.group) return;
+    b.group.visible = b.active;
+    if (!b.active) return;
+    b.group.position.set(b.pos.x, 0, b.pos.z);
+    var dy = b.yaw - b.group.rotation.y;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    b.group.rotation.y += dy * Math.min(1, dt * 9);
+    b.speedCurrent = b.speed;
+    var m = b.m; if (!m) return;
+    var amp = reduceMotionOn() ? 0.35 : 1;
+    var moving = b.speed > 0.1, stunned = b.stunTimer > 0;
+    var counting = b.state === "tally" || b.state === "distracted" ||
+                   b.state === "appraise" || !moving;
+    b.anim += dt * (1.4 + b.speed * 2.0);
+    var s = Math.sin(b.anim);
+    /* hunched shuffle; pans lag the body like a carried scale */
+    m.legL.rotation.x = moving ? s * 0.55 * amp : 0;
+    m.legR.rotation.x = moving ? -s * 0.55 * amp : 0;
+    m.body.position.y = (moving ? Math.abs(Math.cos(b.anim)) * 0.045 : 0) +
+      (b.state === "tally" ? -0.22 : 0) + (b.windup > 0 ? 0.10 : 0);
+    m.body.rotation.x = (b.state === "hunt" ? 0.16 : b.state === "tally" ? 0.30 : 0.05) * amp;
+    m.body.rotation.z = stunned ? Math.sin(now * 0.03) * 0.06 * amp
+                                 : (moving ? s * 0.04 : Math.sin(now * 0.0009) * 0.02) * amp;
+    var panSwing = (moving ? Math.sin(b.anim - 0.9) * 0.30 : Math.sin(now * 0.0016) * 0.08) * amp;
+    var tilt = b.state === "appraise" ? 0.22 : b.windup > 0 ? -0.30 : 0;
+    m.beam.rotation.z = (panSwing * 0.35 + tilt) * amp;
+    m.panL.rotation.z = panSwing + (stunned && !flashReduced() ? Math.sin(now * 0.012) * 0.4 : 0);
+    m.panR.rotation.z = -panSwing * 0.9;
+    m.panL.rotation.x = Math.cos(b.anim - 0.7) * (moving ? 0.18 : 0.04) * amp;
+    m.panR.rotation.x = -m.panL.rotation.x;
+    /* counting fingers + abacus beads + jaw: the personality */
+    var countRate = b.state === "hunt" ? 0.030 : counting ? 0.016 : 0.008;
+    m.armL.rotation.x = b.windup > 0 ? -0.6
+      : moving ? -s * 0.4 * amp : -0.35 + Math.sin(now * countRate) * 0.10 * amp;
+    m.armR.rotation.x = b.windup > 0 ? -2.3
+      : moving ? s * 0.4 * amp : -0.35 + Math.cos(now * countRate) * 0.10 * amp;
+    m.jaw.position.y = -0.16 + (counting && !stunned
+      ? Math.abs(Math.sin(now * countRate * 0.5)) * 0.025 * amp : 0);
+    m.head.rotation.z = (b.state === "distracted" ? 0.38
+      : Math.sin(now * 0.0007) * 0.10) * amp;
+    m.head.rotation.x = b.state === "tally" ? 0.45 : b.windup > 0 ? -0.25 : 0.18;
+    if (m.beads) m.beads.forEach(function (bead, i) {
+      var row = (i / 5) | 0, col = i % 5;
+      var slide = counting && !stunned
+        ? Math.max(0, Math.sin(now * countRate * 0.5 - row * 1.3)) * 0.05 : 0;
+      bead.position.x = -0.20 + col * 0.10 + slide * amp;
+    });
+    if (m.sack) m.sack.rotation.z = (moving ? Math.sin(b.anim - 1.2) * 0.12 : 0) * amp;
+  }
+
+  /* ---------------- reset / snapshot / danger / sensor ---------------- */
+  function reset() {
+    var mapId = mapNow(), day = dayNow();
+    b.active = rosterFor(mapId, day);
+    var h = b.home[0];
+    if (!clearAt(h.x, h.z)) {           // new-map geometry unknown: spiral out
+      for (var rr = 1; rr <= 6 && !clearAt(h.x, h.z); rr += 1)
+        for (var aa = 0; aa < 12; aa++) {
+          var cx = h.x + Math.cos(aa / 12 * 6.283) * rr * 2;
+          var cz = h.z + Math.sin(aa / 12 * 6.283) * rr * 2;
+          if (clearAt(cx, cz)) { h = { x: cx, z: cz }; break; }
+        }
+    }
+    b.pos.x = h.x; b.pos.z = h.z; b.yaw = 0;
+    b.state = "wander"; b.path = []; b.net = null; b.speed = 0;
+    b.stunTimer = 0; b.windup = 0; b.cooldown = 0; b.targetId = null;
+    b.trackedItems = []; b.tallyPoint = null; b.wanderGoal = null;
+    b.seenThisShift = false; b.wasStunned = false; appraisal = {};
+    if (b.group) { b.group.position.set(b.pos.x, 0, b.pos.z); b.group.visible = b.active; }
+    return b.active;
+  }
+  function snap() {
+    if (!b.active) return null;
+    return [+b.pos.x.toFixed(2), +b.pos.z.toFixed(2), +b.yaw.toFixed(2),
+            +b.stunTimer.toFixed(2), +b.speed.toFixed(1),
+            Math.max(0, STATE_CODES.indexOf(b.state)), b.windup > 0 ? 1 : 0];
+  }
+  function apply(rec) {
+    if (rec) { b.active = true; b.net = rec; if (b.group) b.group.visible = true; }
+    else { b.active = false; b.net = null; if (b.group) b.group.visible = false; }
+  }
+  function dangerText() {
+    if (!b.active || b.stunTimer > 0 || !playing() ||
+        typeof player === "undefined") return "";
+    var d = dist(player.pos.x, player.pos.z, b.pos.x, b.pos.z);
+    if (d > 16) return "";
+    var myValue = safe(function () {
+      var crew = livingCrew();
+      for (var i = 0; i < crew.length; i++)
+        if (crew[i].isLocal) return valueOfEntry(crew[i]).value;
+      return 0;
+    }, 0);
+    if (b.state === "hunt" && myValue >= CFG.valueWhiff)
+      return "⚖ THE TALLYMAN HAS YOUR TOTAL — DROP IT OR BANK IT";
+    if (b.state === "tally") return "◉ COINS COUNTING — IT HAS THE PILE, NOT YOU";
+    if (myValue >= CFG.valueThreshold)
+      return "◉ COUNTING IN THE DARK — YOU'RE CARRYING $" + myValue;
+    return d < 9 ? "◉ COINS CLINKING — EMPTY HANDS, KEEP WALKING" : "";
+  }
+  function threatLevel() {
+    if (!b.active || typeof player === "undefined") return 0;
+    var d = dist(player.pos.x, player.pos.z, b.pos.x, b.pos.z);
+    var base = (1 - clamp((d - 3) / 9, 0, 1)) * 0.7;
+    return b.state === "hunt" ? Math.max(base, 0.65) : base;
+  }
+  /* Motion sensor: it only registers while MOVING. Counting still
+     (tally/distracted/appraise-hold) is a sensor blind spot — the
+     one monster the sensor can honestly miss. See notes for the
+     3-line monsterPoints() edit that consumes this. */
+  function sensorPoint() {
+    if (!b.active || b.speed < 0.3) return null;
+    return { name: "TALLYMAN", x: b.pos.x, z: b.pos.z };
+  }
+
+  /* ---------------- install: chain onto final core versions ---------------- */
+  var installed = false, lastTick = 0;
+  function install() {
+    if (installed) return false;
+    installed = true;
+    safe(function () {          // reset with the shift (after W3 applyMap)
+      var baseReset = resetGame;
+      resetGame = function (opts) { baseReset(opts); safe(reset); };
+    });
+    safe(function () {          // stun device: local + host-validated guest
+      var baseStun = X.stunTargets;
+      X.stunTargets = function (list) {
+        baseStun(list);
+        if (b.active) list.push({ m: b, name: "TALLYMAN", chestY: b.chestY });
+      };
+    });
+    safe(function () {          // danger HUD + dread, behind existing text
+      var baseDanger = X.danger;
+      X.danger = function () {
+        var mine = dangerText();
+        if (mine.indexOf("⚖") === 0) return mine;   // a lock outranks ambience
+        return baseDanger() || mine;
+      };
+      var baseThreat = X.threat;
+      X.threat = function () { return Math.max(baseThreat(), threatLevel()); };
+    });
+    safe(function () {          // snapshot ride-along (additive snap.w11mon)
+      var baseSnap = hostBuildSnapshot;
+      hostBuildSnapshot = function () {
+        var s = baseSnap(); s.w11mon = snap(); return s;
+      };
+      var baseApply = guestApplySnapshot;
+      guestApplySnapshot = function (s) {
+        baseApply(s);
+        if (s && "w11mon" in s) apply(s.w11mon);
+      };
+    });
+    safe(function () {          // guest cue events
+      var baseEvent = guestApplyEvent;
+      guestApplyEvent = function (msg) {
+        if (msg && msg.kind === "w11-mon") {
+          var kind = msg.sub === "attack" ? "attack"
+                   : msg.sub === "retreat" || msg.sub === "lost" ? "retreat"
+                   : msg.sub === "lock" || msg.sub === "windup" ||
+                     msg.sub === "distracted" || msg.sub === "resume" ? "growl"
+                   : "breath";
+          cue(kind, msg.x, msg.z);
+          return;
+        }
+        baseEvent(msg);
+      };
+    });
+    safe(function () {          // pings: host/solo see every marker created
+      var basePing = addPingMarker;
+      addPingMarker = function (x, y, z, name, suit) {
+        basePing(x, y, z, name, suit);
+        var now = (typeof performance !== "undefined") ? performance.now() : 0;
+        if (lastPingPos && now - lastPingAt < 400 &&
+            dist(x, z, lastPingPos.x, lastPingPos.z) < 0.5) return;
+        lastPingAt = now; lastPingPos = { x: x, z: z };
+        safe(function () { onPing(x, z); });
+      };
+    });
+    safe(function () {          // shift forecast line
+      var baseBegin = beginPlay;
+      beginPlay = function (mode) {
+        baseBegin(mode);
+        if (b.active && typeof toast === "function")
+          setTimeout(function () { toast(STR.forecast, 4200); }, 5200);
+      };
+    });
+    if (typeof setInterval === "function") {
+      lastTick = (typeof performance !== "undefined") ? performance.now() : 0;
+      setInterval(function () {
+        var now = (typeof performance !== "undefined") ? performance.now() : lastTick + 50;
+        var dt = clamp((now - lastTick) / 1000, 0, 0.1); lastTick = now;
+        safe(function () {
+          if (isGuest()) { if (typeof mp !== "undefined" && mp.state === "shift") guestTick(dt); }
+          else if (playing()) tickAI(dt, now);
+          animate(dt, now);
+        });
+      }, 50);
+    }
+    safe(reset);
+    return true;
+  }
+  function configure(opts) {
+    opts = opts || {};
+    if (opts.newMapId) CFG.newMapId = opts.newMapId;
+    if (opts.homes && opts.homes.length) { b.home = opts.homes; HOMES = opts.homes; }
+    if (opts.spawnDays) for (var k in opts.spawnDays) CFG.spawnDays[k] = opts.spawnDays[k];
+    if (typeof opts.valueBonusFn === "function") customValueFn = opts.valueBonusFn;
+    safe(reset);
+    return CFG;
+  }
+  function summary() {
+    return { version: VERSION, active: b.active, state: b.state,
+      map: mapNow(), day: dayNow(), x: +b.pos.x.toFixed(1), z: +b.pos.z.toFixed(1),
+      speed: +b.speed.toFixed(2), stun: +b.stunTimer.toFixed(2),
+      targetValue: b.targetValue, cooldown: +b.cooldown.toFixed(1),
+      appraisal: appraisal, habitRateMult: +habitRateMult().toFixed(3),
+      lastReason: b.lastReason || null };
+  }
+
+  var api = {
+    version: VERSION, tallyman: b, CFG: CFG, HAZARD: HAZARD, STR: STR,
+    VOCAL_DEF: VOCAL_DEF, install: install, configure: configure,
+    reset: reset, rosterFor: rosterFor, isNewMap: isNewMap,
+    sensorPoint: sensorPoint, dangerText: dangerText, onPing: onPing,
+    summary: summary,
+    _test: {
+      tick: function (dt, now) { tickAI(dt || 0.05, now || 0); return summary(); },
+      guestTick: guestTick, animate: animate, snap: snap, apply: apply,
+      valueOfEntry: valueOfEntry, appraisalRate: appraisalRate,
+      habitRateMult: habitRateMult, summary: summary,
+      caps: { damage: CFG.damage, huntCap: CFG.huntCap,
+              habitRateCap: CFG.habitRateCap, windup: CFG.windup,
+              valueThreshold: CFG.valueThreshold }
+    }
+  };
+  if (typeof window !== "undefined") window.DeadShiftW11MON = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  /* Auto-install only inside the game closure (all hooks present). */
+  if (typeof resetGame === "function" && typeof X !== "undefined") install();
+  return api;
+})();
+
+
+/* =====================================================================
+   WAVE 11 · MODULE C — LOOT / CONTRACTS / STORE (protocol 3, additive)
+   3 new loot types (NO glow: specular-only materials, no sprites, no
+   point lights, emissive 0x000000), 2 new contracts, 1 store item
+   (UV torch). Paste INSIDE the main IIFE after W8PHYS + W10 and after
+   any Wave-11 new-map module. Does not edit index.html itself.
+
+   LOOT — in-place slot conversion, never appended items: loot count,
+   ids and snapshot codes are unchanged, so an old client still sees a
+   valid item in every slot (host values/positions ride the existing
+   loot layout + snapshot). Host seed rides cfg.w11.seed; every client
+   derives the same conversions. Live values ride snap.w11.vals.
+     prism  $215 light, FRAGILE: hard throw landing (impact>3.4) or a
+            hit while carrying cracks it -40% once (floor: 50% of start
+            even stacked with the Fragile Cargo contract's -25%).
+     coil   $300 HEAVY (existing heavy speed/stamina/noise; W8 throw
+            weight falls back to 2 — see notes for optional 2.4).
+     sample $220 light, DECAYING: 60s grace, then -1% of start / 5s
+            to a 50% floor. Bank it early or watch it rot.
+   Spawn tables (guaranteed conversions, seeded slot choice):
+     quarry   prism x1 (from artifact) + sample x1 (from glowcap)
+     station  prism x1 (artifact)      + coil   x1 (ingot/core)
+     derelict coil  x1 (core/ingot)    + sample x1 (glowcap)
+     glass (The Glass Deep, W11 map A) + any unknown mapId: prism+coil+sample x1 each
+   Secret-cache loot (w8env) and cargo crates are never converted.
+
+   CONTRACTS — registered into DeadShiftW2.contracts, so the existing
+   selection UI, validContracts (max 3), diminishing payout stacking
+   (100%/60%/30% of excess) and x2.50 cap all apply unchanged.
+     dead_air   x1.30  hear +35% (cap x2.00), sense +10% (cap x1.65),
+                       -1 flare, loot +15%.
+     cold_chain x1.25  quota +10%, clock +45s, sample decay x1.5
+                       (30s grace), +$60 per new-type item banked,
+                       bonus capped $180/shift.
+
+   STORE — UV Torch $450, career Lv 3, key U (falls back to I if the
+   throw key fell back to U). UV is a torch MODE: flashOn stays true,
+   so the Moth (sense: flashOn + LOS), Foreman lit-detection, battery
+   drain and the network `flash` flag all already treat it as light.
+   Narrow (0.34 rad), short (15m vs torch 24-32m), dim violet, shared
+   battery at 1.6x drain. Reveals UV decals only: secret-panel
+   handprints + stencil rings under new loot. Nothing glows in white
+   light or darkness. Save is additive: deadShiftW11V1 localStorage
+   (core sanitizeSave whitelists upgrade keys and would drop
+   save.upgrades.uv on reload — mirrored there for other systems).
+   Wire additive only: cfg.w11, snap.w11, req "w11-uv",
+   event "w11-loot". Unknown fields/kinds are ignored by old clients.
+   ===================================================================== */
+var W11LOOT = (function () {
+  "use strict";
+  function safe(fn, fb) { try { return fn(); } catch (e) { return fb; } }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function round5(v) { return Math.max(5, Math.round(v / 5) * 5); }
+  var WIN = (typeof window !== "undefined") ? window : globalThis;
+
+  var TYPES = {
+    prism:  { value: 215, heavy: false, weight: 0.8, fragile: true,
+              names: { quarry: "Black Prism", station: "Refraction Prism",
+                       derelict: "Captain's Prism", glass: "Rime Prism", _new: "Void Prism" } },
+    coil:   { value: 300, heavy: true, weight: 2.4, fragile: false,
+              names: { quarry: "Lead Coil", station: "Shield Coil",
+                       derelict: "Drive Coil", glass: "Thermal Coil", _new: "Grav Coil" } },
+    sample: { value: 220, heavy: false, weight: 0.6, fragile: false, decays: true,
+              names: { quarry: "Live Sample", station: "Cryo Sample",
+                       derelict: "Bilge Sample", glass: "Thaw Sample", _new: "Spore Sample" } }
+  };
+  /* eligible original types per conversion, in preference order */
+  var SPAWN = {
+    quarry:   [["prism", ["artifact"]], ["sample", ["glowcap"]]],
+    station:  [["prism", ["artifact"]], ["coil", ["ingot", "core"]]],
+    derelict: [["coil", ["core", "ingot"]], ["sample", ["glowcap"]]],
+    glass:    [["prism", ["artifact"]], ["coil", ["ingot", "core"]],
+               ["sample", ["glowcap", "artifact"]]],
+    _new:     [["prism", ["artifact"]], ["coil", ["ingot", "core"]],
+               ["sample", ["glowcap", "artifact"]]]
+  };
+  var DECAY = { grace: 60, coldGrace: 30, perSec: 0.002, floorFrac: 0.5 };
+  var UV = { price: 450, unlock: 3, range: 15, angle: 0.34, drainMult: 1.6,
+             revealRange: 12 };
+  var COLD_BONUS = 60, COLD_BONUS_CAP = 180;
+
+  function rng(seed) { /* mulberry32 — same conversions on every client */
+    var a = (seed >>> 0) || 1;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  /* pure: items = [{id, origType, convertible}] -> [[id, newType], ...] */
+  function chooseConversions(mapId, seed, items) {
+    var table = SPAWN[mapId] || SPAWN._new;
+    var rand = rng(seed), used = {}, out = [];
+    table.forEach(function (row) {
+      var pool = items.filter(function (it) {
+        return it.convertible && !used[it.id] && row[1].indexOf(it.origType) >= 0;
+      });
+      if (!pool.length) return;
+      var pick = pool[Math.floor(rand() * pool.length)];
+      used[pick.id] = true;
+      out.push([pick.id, row[0]]);
+    });
+    return out;
+  }
+  function sampleValueAt(start, elapsed, coldChain) {
+    var grace = coldChain ? DECAY.coldGrace : DECAY.grace;
+    var rate = DECAY.perSec * (coldChain ? 1.5 : 1);
+    var frac = Math.max(DECAY.floorFrac, 1 - Math.max(0, elapsed - grace) * rate);
+    return round5(start * frac);
+  }
+
+  /* ---------- additive save (UV ownership) ---------- */
+  var SAVE11_KEY = "deadShiftW11V1";
+  var save11 = { uv: 0 };
+  safe(function () {
+    var raw = JSON.parse(WIN.localStorage.getItem(SAVE11_KEY) || "null");
+    if (raw && raw.uv) save11.uv = 1;
+  });
+  function persist11() {
+    safe(function () { WIN.localStorage.setItem(SAVE11_KEY, JSON.stringify(save11)); });
+    safe(function () { /* mirror for gear/other systems; sanitize may drop it */
+      if (typeof save !== "undefined" && save.upgrades) save.upgrades.uv = save11.uv;
+    });
+  }
+  function uvOwned() {
+    return !!(save11.uv || safe(function () {
+      return typeof save !== "undefined" && save.upgrades && save.upgrades.uv;
+    }, 0));
+  }
+  persist11();
+
+  /* ---------- specular-only builders (emissive hard 0, no sprites) ---------- */
+  function specMat(color, roughness, metalness) {
+    return new THREE.MeshStandardMaterial({
+      color: color, roughness: roughness, metalness: metalness,
+      emissive: 0x000000, emissiveIntensity: 0, flatShading: true,
+      envMapIntensity: 1.6
+    });
+  }
+  function part(g, geo, mat, x, y, z, rx, ry, rz) {
+    var o = new THREE.Mesh(geo, mat);
+    o.position.set(x, y, z); o.rotation.set(rx || 0, ry || 0, rz || 0);
+    o.castShadow = true; o.receiveShadow = true; g.add(o); return o;
+  }
+  function buildPrism() {
+    var g = new THREE.Group();
+    var glass = specMat(0x14181f, 0.07, 0.15);        /* near-black, mirror facets */
+    var edge = specMat(0x8f9aa8, 0.12, 0.9);          /* polished arris catches beam */
+    var base = specMat(0x2c2c30, 0.5, 0.6);
+    part(g, new THREE.CylinderGeometry(0.3, 0.36, 0.12, 8), base, 0, 0.06, 0);
+    var p = part(g, new THREE.OctahedronGeometry(0.34, 0), glass, 0, 0.48, 0);
+    p.scale.set(0.72, 1.35, 0.72);
+    part(g, new THREE.TorusGeometry(0.2, 0.018, 6, 8), edge, 0, 0.48, 0, Math.PI / 2);
+    [-1, 1].forEach(function (s) {
+      part(g, new THREE.ConeGeometry(0.05, 0.3, 6), edge, s * 0.24, 0.3, 0, 0, 0, -s * 0.5);
+    });
+    return g;
+  }
+  function buildCoil() {
+    var g = new THREE.Group();
+    var lead = specMat(0x3a3f47, 0.32, 0.85);
+    var copper = specMat(0x8a5a34, 0.18, 0.95);       /* specular copper windings */
+    var dark = specMat(0x22242a, 0.55, 0.6);
+    part(g, new THREE.BoxGeometry(0.78, 0.1, 0.56), dark, 0, 0.05, 0);
+    var core = part(g, new THREE.CylinderGeometry(0.17, 0.17, 0.72, 14), lead,
+      0, 0.42, 0, 0, 0, Math.PI / 2);
+    core.scale.set(1, 1, 1);
+    for (var i = 0; i < 6; i++) {
+      part(g, new THREE.TorusGeometry(0.24, 0.045, 8, 20), copper,
+        -0.28 + i * 0.112, 0.42, 0, 0, Math.PI / 2);
+    }
+    [-0.4, 0.4].forEach(function (x) {
+      part(g, new THREE.BoxGeometry(0.08, 0.62, 0.56), dark, x, 0.36, 0);
+      var h = part(g, new THREE.TorusGeometry(0.13, 0.03, 8, 16), lead, x * 1.12, 0.52, 0);
+      h.rotation.y = Math.PI / 2;
+    });
+    return g;
+  }
+  function buildSample() {
+    var g = new THREE.Group();
+    var rack = specMat(0x4a5058, 0.35, 0.8);
+    var glass = new THREE.MeshStandardMaterial({
+      color: 0x9fb4b8, roughness: 0.05, metalness: 0.0,
+      emissive: 0x000000, emissiveIntensity: 0,
+      transparent: true, opacity: 0.55, envMapIntensity: 1.8
+    });
+    var fluid = specMat(0x2e4038, 0.15, 0.1);         /* dark fluid, specular meniscus */
+    var cap = specMat(0x6a7078, 0.2, 0.9);
+    part(g, new THREE.BoxGeometry(0.62, 0.08, 0.34), rack, 0, 0.04, 0);
+    part(g, new THREE.BoxGeometry(0.62, 0.06, 0.34), rack, 0, 0.42, 0);
+    [-0.19, 0, 0.19].forEach(function (x, i) {
+      part(g, new THREE.CylinderGeometry(0.075, 0.075, 0.44, 12), glass, x, 0.3, 0);
+      part(g, new THREE.CylinderGeometry(0.062, 0.062, 0.26 + i * 0.05, 10), fluid,
+        x, 0.22 + i * 0.025, 0);
+      part(g, new THREE.CylinderGeometry(0.085, 0.085, 0.07, 12), cap, x, 0.55, 0);
+    });
+    return g;
+  }
+  var BUILDERS = { prism: buildPrism, coil: buildCoil, sample: buildSample };
+
+  var hasGame = safe(function () {
+    return typeof THREE !== "undefined" && typeof lootItems !== "undefined";
+  }, false);
+  if (!hasGame) { /* node / syntax-check load: export pure logic only */
+    WIN.DeadShiftW11 = { types: TYPES, spawn: SPAWN, uv: UV,
+      _test: { chooseConversions: chooseConversions, sampleValueAt: sampleValueAt } };
+    return WIN.DeadShiftW11;
+  }
+
+  /* ---------- register loot types + carried visuals ---------- */
+  Object.keys(TYPES).forEach(function (t) {
+    if (!LOOT_TYPES[t]) {
+      LOOT_TYPES[t] = { name: TYPES[t].names.quarry, value: TYPES[t].value,
+                        heavy: TYPES[t].heavy, build: BUILDERS[t] };
+    }
+    safe(function () {
+      if (typeof carriedVisuals !== "undefined" && !carriedVisuals[t]) {
+        var s = t === "coil" ? 0.55 : 0.62;
+        var v = BUILDERS[t](); v.scale.setScalar(s);
+        v.position.set(t === "coil" ? 0.34 : 0.44, t === "coil" ? -0.6 : -0.52, -0.85);
+        v.rotation.set(0.35, -0.4, 0.15); v.visible = false;
+        camera.add(v); carriedVisuals[t] = v;
+        var bv = BUILDERS[t](); bv.scale.setScalar(s * 0.72);
+        bv.position.set(-0.52, -0.58, -0.8); bv.rotation.set(0.3, 0.45, -0.12);
+        bv.visible = false; camera.add(bv); backpackVisuals[t] = bv;
+      }
+    });
+  });
+
+  /* capture originals once; secret cache + cargo are never convertible */
+  lootItems.forEach(function (item) {
+    if (!item._w11orig) {
+      item._w11orig = { type: item.type, name: item.name,
+        baseValue: item.baseValue, heavy: item.heavy,
+        children: item.group.children.slice(),
+        convertible: !item.w8env && item.type !== "cargo" &&
+          ["mineral", "scrap", "artifact", "core", "ingot", "glowcap", "idol"]
+            .indexOf(item.type) >= 0 };
+    }
+  });
+  var conversions = [];        /* [[id, type]] this shift */
+  var coldBonusPaid = 0;
+  var uvDecals = [];           /* {mesh, x, z, map} secret handprints */
+  var itemRings = {};          /* id -> UV stencil ring mesh (child of group) */
+
+  function mapIdNow() {
+    return safe(function () {
+      return (typeof shiftCfg !== "undefined" && shiftCfg && shiftCfg.mapId) ||
+        (WIN.DeadShiftW3 && WIN.DeadShiftW3.currentMap()) || "quarry";
+    }, "quarry");
+  }
+  function nameFor(type, mapId) {
+    var n = TYPES[type].names;
+    return n[mapId] || n._new;
+  }
+  function restoreAll() {
+    lootItems.forEach(function (item) {
+      var o = item._w11orig; if (!o) return;
+      if (item.type !== o.type || item._w11) {
+        item.type = o.type; item.baseValue = o.baseValue; item.heavy = o.heavy;
+        while (item.group.children.length) item.group.remove(item.group.children[0]);
+        o.children.forEach(function (c) { item.group.add(c); });
+      }
+      item._w11 = null; item._w11cracked = false; item._w11impactSeen = undefined;
+      if (!item.name) item.name = o.name; /* applyMap renames unknown types to undefined */
+    });
+    conversions = [];
+  }
+  function convert(item, type, mapId) {
+    var def = TYPES[type];
+    item.type = type; item.name = nameFor(type, mapId);
+    item.baseValue = def.value; item.heavy = def.heavy;
+    var mult = safe(function () { return shiftCfg.valueMult; }, 1) || 1;
+    item.value = round5(def.value * mult);
+    item._w11 = type; item._w11start = item.value; item._w11cracked = false;
+    item._w11impactSeen = item._w8impact;
+    while (item.group.children.length) item.group.remove(item.group.children[0]);
+    BUILDERS[type]().children.slice().forEach(function (c) { item.group.add(c); });
+    /* UV stencil ring: invisible except under UV (opacity driven in tick) */
+    safe(function () {
+      var ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.42, 0.52, 24),
+        new THREE.MeshBasicMaterial({ color: 0xb46bff, transparent: true,
+          opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02;
+      ring.castShadow = false; ring.receiveShadow = false;
+      item.group.add(ring); itemRings[item.id] = ring;
+    });
+  }
+  function applyConversions(mapId, seed) {
+    var items = lootItems.map(function (it) {
+      return { id: it.id, origType: it._w11orig.type,
+               convertible: it._w11orig.convertible };
+    });
+    conversions = chooseConversions(mapId, seed, items);
+    conversions.forEach(function (rec) {
+      var item = lootItems[rec[0]];
+      if (item) convert(item, rec[1], mapId);
+    });
+    return conversions;
+  }
+  function isGuest() {
+    return safe(function () { return typeof mp !== "undefined" && mp.mode === "guest"; }, false);
+  }
+  function authoritative() { return !isGuest(); }
+
+  /* ---------- contracts (existing registry: UI/cap/stacking free) ---------- */
+  safe(function () {
+    var contracts = WIN.DeadShiftW2 && WIN.DeadShiftW2.contracts;
+    if (!contracts) return;
+    if (!contracts.dead_air) contracts.dead_air = {
+      name: "Dead Air", pay: 1.30,
+      desc: "Sound carries and the dark listens: monsters hear +35%, senses +10%, one fewer flare. Loot +15%.",
+      apply: function (c) {
+        c.hearMult = Math.min(2.0, c.hearMult * 1.35);
+        c.senseMult = Math.min(1.65, c.senseMult * 1.10);
+        c.flareDelta -= 1;
+        c.valueMult *= 1.15;
+      } };
+    if (!contracts.cold_chain) contracts.cold_chain = {
+      name: "Cold Chain", pay: 1.25,
+      desc: "Quota +10%, +45s clock. Samples rot 50% faster, but the company pays +$60 per prism/coil/sample banked (cap $180).",
+      apply: function (c) {
+        c.quotaMult *= 1.10;
+        c.clockAdd += 45;
+        c.w11ColdChain = true;
+      } };
+    if (WIN.DeadShiftW2.gear) WIN.DeadShiftW2.gear.uv = { key: "U" };
+  });
+
+  /* ---------- store item (STORE array drives renderHQ + unlock gating) ---------- */
+  var uvStoreItem = null;
+  safe(function () {
+    if (typeof STORE === "undefined") return;
+    uvStoreItem = STORE.filter(function (i) { return i.id === "uv"; })[0];
+    if (!uvStoreItem) {
+      uvStoreItem = { id: "uv", name: "UV Torch", max: 1, prices: [UV.price],
+        unlock: UV.unlock,
+        levelLabel: function (lvl) {
+          return lvl ? "FITTED · U TOGGLES" : "NOT ISSUED · CAREER LV " + UV.unlock; },
+        desc: function (lvl) {
+          return lvl
+            ? "U swaps your beam to UV: short, narrow, violet. Secret handprints and loot stencils show. Still counts as light — the Moth agrees. Battery drains 60% faster."
+            : "U swaps your beam to UV (15m, narrow): reveals secret handprints and loot stencils nothing else shows. It is still a light, and it eats battery 60% faster."; } };
+      STORE.push(uvStoreItem);
+    }
+  });
+  /* storeLevel/buyStoreItem read save.upgrades[id]; uv lives in save11 */
+  safe(function () {
+    if (typeof storeLevel === "function") {
+      var baseLevel = storeLevel;
+      storeLevel = function (item) {
+        return item && item.id === "uv" ? (uvOwned() ? 1 : 0) : baseLevel(item);
+      };
+    }
+    if (typeof buyStoreItem === "function") {
+      var baseBuy = buyStoreItem;
+      buyStoreItem = function (item) {
+        if (!item || item.id !== "uv") { baseBuy(item); return; }
+        if (uvOwned() || save.bank < UV.price) { safe(function () { sfx("click"); }); return; }
+        save.bank -= UV.price;
+        save11.uv = 1; persist11(); persistSave();
+        safe(function () { ensureAudio(); sfx("buy"); renderHQ(); refreshHUD(); });
+        safe(function () { if (mpActive()) mpGearChanged(); });
+      };
+    }
+    if (typeof mpMyGear === "function") {
+      var baseGear = mpMyGear;
+      mpMyGear = function () {
+        var g = baseGear(); g.uv = uvOwned(); return g; /* additive gear field */
+      };
+    }
+  });
+
+  /* ---------- UV torch mode ---------- */
+  var uvOn = false, uvRemote = {};   /* entryId -> true (host mirror) */
+  function uvCode() {
+    var throwKey = safe(function () {
+      return WIN.DeadShiftW8PHYS && WIN.DeadShiftW8PHYS.throwKey();
+    }, "KeyY");
+    return throwKey === "KeyU" ? "KeyI" : "KeyU";
+  }
+  function setUv(on, quiet) {
+    if (on && !uvOwned()) {
+      if (!quiet) safe(function () { toast("NO UV TORCH — COMPANY STORE, $" + UV.price, 2000); });
+      return false;
+    }
+    if (on && safe(function () { return battery <= 0; }, false)) {
+      if (!quiet) safe(function () { toast("BATTERY DEAD — UV NEEDS CHARGE TOO", 2000); });
+      return false;
+    }
+    uvOn = !!on;
+    safe(function () {
+      if (uvOn && !flashOn) setFlashlight(true);   /* flashOn = light for AI/net */
+      if (!uvOn) {                                 /* restore white beam spec */
+        flashlight.color.setHex(0xfff1d6);         /* applyUpgrades resets angle/dist, not color */
+        applyUpgrades();
+      }
+      sfx("click");
+      if (!quiet) toast(uvOn ? "UV BEAM — HANDPRINTS AND STENCILS SHOW. SO DO YOU."
+                             : "WHITE BEAM", 2200);
+    });
+    if (isGuest()) safe(function () {
+      mpSendToHost({ t: "req", kind: "w11-uv", on: uvOn ? 1 : 0 });
+    });
+    return uvOn;
+  }
+  safe(function () {
+    document.addEventListener("keydown", function (e) {
+      if (e.repeat || e.code !== uvCode()) return;
+      var tag = safe(function () { return document.activeElement.tagName; }, "");
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (safe(function () { return gameState; }, "") !== "playing") return;
+      if (safe(function () { return localDead || localDowned || localPaused; }, false)) return;
+      setUv(!uvOn);
+    });
+  });
+  /* secret-panel UV handprints (panel coords from W8 SECRETS) */
+  safe(function () {
+    if (typeof tileX !== "function") return;
+    var panels = [
+      { map: "quarry", x: tileX(23) + 1, z: tileZ(9), ry: -Math.PI / 2 },
+      { map: "station", x: tileX(2) + 1, z: tileZ(16), ry: Math.PI / 2 },
+      { map: "derelict", x: tileX(2) + 1, z: tileZ(8), ry: Math.PI / 2 },
+      { map: "glass", x: tileX(2) + 1, z: tileZ(4), ry: Math.PI / 2 } /* W11 map A: Thaw Pocket */
+    ];
+    panels.forEach(function (p) {
+      for (var i = 0; i < 4; i++) {
+        var m = new THREE.Mesh(
+          new THREE.CircleGeometry(0.09, 10),
+          new THREE.MeshBasicMaterial({ color: 0xb46bff, transparent: true,
+            opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+        var off = p.ry > 0 ? 0.14 : -0.14;
+        m.position.set(p.x + off, 0.7 + i * 0.42, p.z - 0.45 + (i % 2) * 0.5);
+        m.rotation.y = p.ry > 0 ? Math.PI / 2 : -Math.PI / 2;
+        m.castShadow = false; scene.add(m);
+        uvDecals.push({ mesh: m, x: p.x, z: p.z, map: p.map });
+      }
+    });
+  });
+
+  /* ---------- fragile prism + decay + UV tick ---------- */
+  function crackPrism(item, why) {
+    if (!item || item._w11 !== "prism" || item._w11cracked) return;
+    item._w11cracked = true;
+    var floor = round5((item._w11start || item.value) * 0.5);
+    item.value = Math.max(floor, round5(item.value * 0.6));
+    item.group.rotation.z = 0.22;
+    safe(function () {
+      toast((item.name || "PRISM").toUpperCase() + " CRACKED (" + why + ") — NOW $" + item.value, 2800);
+      sfx("heavyDrop"); refreshHUD();
+    });
+    safe(function () {
+      if (typeof monsterHearNoise === "function")
+        monsterHearNoise(item.group.position.x, item.group.position.z, 10);
+      if (safe(function () { return mp.mode === "host"; }, false))
+        mpBroadcast({ t: "event", kind: "w11-loot", sub: "crack",
+                      id: item.id, value: item.value });
+    });
+  }
+  safe(function () { /* carrier hit cracks a carried prism (local + remote) */
+    if (typeof damagePlayer === "function") {
+      var baseDmg = damagePlayer;
+      damagePlayer = function (amount, fromX, fromZ, cause) {
+        var before = safe(function () { return health; }, 100);
+        baseDmg(amount, fromX, fromZ, cause);
+        if (safe(function () { return health; }, before) < before)
+          [safe(function () { return carrying; }, null),
+           safe(function () { return backpackItem; }, null)].forEach(function (it) {
+            if (it && it._w11 === "prism") crackPrism(it, "HIT WHILE CARRYING");
+          });
+      };
+    }
+    if (typeof damageEntry === "function") {
+      var baseEntry = damageEntry;
+      damageEntry = function (entry, amount, fromX, fromZ, cause) {
+        baseEntry(entry, amount, fromX, fromZ, cause);
+        if (entry && !entry.isLocal) {
+          [entry.carryingId, entry.packId].forEach(function (id) {
+            var it = (id !== null && id !== undefined) ? lootItems[id] : null;
+            if (it && it._w11 === "prism") crackPrism(it, "CARRIER HIT");
+          });
+        }
+      };
+    }
+  });
+
+  var lastTick = Date.now();
+  setInterval(function () {
+    safe(function () {
+      var now = Date.now(), dt = clamp((now - lastTick) / 1000, 0, 0.5);
+      lastTick = now;
+      var playing = safe(function () { return gameState === "playing"; }, false);
+      /* UV beam spec + extra drain (base drain already runs: flashOn) */
+      if (uvOn) {
+        if (!safe(function () { return flashOn && battery > 0; }, false)) setUv(false, true);
+        else {
+          flashlight.color.setHex(0x8a4dff);
+          flashlight.angle = UV.angle;
+          flashlight.distance = UV.range;
+          flashlight.intensity = FLASH_INTENSITY * 0.45;
+          battery = Math.max(0, battery - BATTERY_DRAIN * (UV.drainMult - 1) * dt);
+        }
+      }
+      /* decal reveal: UV on + range + roughly in cone (no LOS raycast) */
+      var px = safe(function () { return player.pos.x; }, 0);
+      var pz = safe(function () { return player.pos.z; }, 0);
+      var fx = -Math.sin(safe(function () { return player.yaw; }, 0));
+      var fz = -Math.cos(safe(function () { return player.yaw; }, 0));
+      function reveal(x, z) {
+        if (!uvOn || !playing) return 0;
+        var dx = x - px, dz = z - pz, d = Math.hypot(dx, dz);
+        if (d > UV.revealRange) return 0;
+        var dot = d < 0.01 ? 1 : (fx * dx + fz * dz) / d;
+        return dot > 0.45 ? 0.85 * (1 - d / UV.revealRange) + 0.1 : 0;
+      }
+      var curMap = mapIdNow();
+      uvDecals.forEach(function (d) {
+        d.mesh.material.opacity = d.map === curMap ? reveal(d.x, d.z) : 0;
+      });
+      Object.keys(itemRings).forEach(function (id) {
+        var item = lootItems[id];
+        itemRings[id].material.opacity = (item && item.state === "world")
+          ? reveal(item.group.position.x, item.group.position.z) : 0;
+      });
+      if (!playing || !authoritative()) return;
+      /* prism hard-landing crack (W8 sets _w8impact on landImpact) */
+      lootItems.forEach(function (item) {
+        if (item._w11 === "prism" && item._w8impact !== item._w11impactSeen) {
+          var impact = item._w8impact;
+          item._w11impactSeen = impact;
+          if (impact > 3.4) crackPrism(item, "HARD LANDING");
+        }
+        /* sample decay, host/solo authoritative; guests mirror snap vals */
+        if (item._w11 === "sample" && item.state !== "banked") {
+          var elapsed = safe(function () { return missionElapsed(); }, 0);
+          var cold = !!(typeof shiftCfg !== "undefined" && shiftCfg && shiftCfg.w11ColdChain);
+          var v = sampleValueAt(item._w11start || item.value, elapsed, cold);
+          if (v !== item.value) { item.value = v; safe(function () { refreshHUD(); }); }
+        }
+        if (!item.name && item._w11) item.name = nameFor(item._w11, curMap);
+      });
+    });
+  }, 100);
+
+  /* ---------- wraps: config seed / reset / bank bonus / prompt ---------- */
+  safe(function () {
+    if (typeof shiftConfigFor === "function") {
+      var baseCfg = shiftConfigFor;
+      shiftConfigFor = function (day, crewSize) {
+        var cfg = baseCfg(day, crewSize);
+        cfg.w11 = { v: 1, seed: (Math.random() * 0xffffffff) >>> 0,
+                    map: cfg.mapId || safe(function () { return save.map; }, "quarry") };
+        return cfg;
+      };
+    }
+    if (typeof resetGame === "function") {
+      var baseReset = resetGame;
+      resetGame = function (opts) {
+        restoreAll();               /* before scatterLoot reads baseValue */
+        baseReset(opts);            /* applyMap + scatter + guest lootLayout */
+        safe(function () {
+          coldBonusPaid = 0; uvRemote = {};
+          if (uvOn) setUv(false, true);
+          var cfg = (typeof shiftCfg !== "undefined" && shiftCfg) || {};
+          var seed = (cfg.w11 && cfg.w11.seed) || 1;
+          applyConversions(mapIdNow(), seed);
+          persist11();
+        });
+      };
+    }
+    if (typeof applyBank === "function") {
+      var baseBank = applyBank;
+      applyBank = function (items, whoName) {
+        var gained = baseBank(items, whoName);
+        safe(function () {
+          if (isGuest()) return;    /* host adds it; guests mirror banked */
+          if (!(typeof shiftCfg !== "undefined" && shiftCfg && shiftCfg.w11ColdChain)) return;
+          var n = items.filter(function (it) { return !!it._w11; }).length;
+          var bonus = Math.min(COLD_BONUS_CAP - coldBonusPaid, n * COLD_BONUS);
+          if (bonus <= 0) return;
+          coldBonusPaid += bonus;
+          bankedMoney += bonus;
+          toast("COLD CHAIN BONUS +$" + bonus + " — $" + bankedMoney + " / $" + QUOTA, 3200);
+          if (!quotaMet && bankedMoney >= QUOTA) {
+            quotaMet = true;
+            padBeamMat.opacity = 0.035; padLightRef.intensity = 18;
+            toast("QUOTA MET — EVERYONE TO THE PAD, HOLD E TO EXTRACT!", 4200);
+          }
+          refreshHUD();
+        });
+        return gained;
+      };
+    }
+    if (typeof promptFor === "function") {
+      var basePrompt = promptFor;
+      promptFor = function (target) {
+        var base = basePrompt(target);
+        if (base && target && target.kind === "loot" && target.item && target.item._w11) {
+          if (target.item._w11 === "prism")
+            return base + (target.item._w11cracked ? " · CRACKED"
+              : " · FRAGILE — hard throw / hit cracks it (-40%)");
+          if (target.item._w11 === "sample")
+            return base + " · DECAYING — bank it before it rots";
+          if (target.item._w11 === "coil")
+            return base + " · VERY HEAVY — throw it short, carry it slow";
+        }
+        return base;
+      };
+    }
+  });
+
+  /* ---------- wire: snap.w11 + w11-uv req + w11-loot event ---------- */
+  safe(function () {
+    if (typeof hostBuildSnapshot === "function") {
+      var baseSnap = hostBuildSnapshot;
+      hostBuildSnapshot = function () {
+        var snap = baseSnap();
+        safe(function () {
+          var uvIds = Object.keys(uvRemote).filter(function (id) { return uvRemote[id]; });
+          if (uvOn) uvIds.push(safe(function () { return mp.myId || "host"; }, "host"));
+          snap.w11 = { loot: conversions.slice(),
+            vals: lootItems.filter(function (it) { return !!it._w11; })
+              .map(function (it) { return [it.id, it.value]; }),
+            uv: uvIds };
+        });
+        return snap;
+      };
+    }
+    if (typeof guestApplySnapshot === "function") {
+      var baseApply = guestApplySnapshot;
+      guestApplySnapshot = function (snap) {
+        baseApply(snap);
+        safe(function () {
+          if (!snap.w11) return;
+          (snap.w11.loot || []).forEach(function (rec) {
+            var item = lootItems[rec[0]];
+            if (item && item._w11 !== rec[1] && TYPES[rec[1]])
+              convert(item, rec[1], mapIdNow());
+          });
+          (snap.w11.vals || []).forEach(function (rec) {
+            var item = lootItems[rec[0]];
+            if (item && item._w11) item.value = rec[1];
+          });
+          uvRemote = {};
+          (snap.w11.uv || []).forEach(function (id) { uvRemote[id] = true; });
+        });
+      };
+    }
+    if (typeof hostHandleRequest === "function") {
+      var baseReq = hostHandleRequest;
+      hostHandleRequest = function (entry, msg) {
+        if (msg && msg.kind === "w11-uv") {
+          if (entry) { uvRemote[entry.id] = !!msg.on; entry._w11uv = !!msg.on; }
+          return;
+        }
+        baseReq(entry, msg);
+      };
+    }
+    if (typeof guestApplyEvent === "function") {
+      var baseEvent = guestApplyEvent;
+      guestApplyEvent = function (msg) {
+        if (msg && msg.kind === "w11-loot") {
+          safe(function () {
+            var item = lootItems[msg.id];
+            if (item && msg.sub === "crack") {
+              item._w11cracked = true; item.value = msg.value;
+              item.group.rotation.z = 0.22;
+              toast((item.name || "PRISM").toUpperCase() + " CRACKED — NOW $" + item.value, 2800);
+              refreshHUD();
+            }
+          });
+          return;
+        }
+        baseEvent(msg);
+      };
+    }
+  });
+
+  WIN.DeadShiftW11 = {
+    version: "WAVE 11 · BUILD 1.11.0 · PROTOCOL 3",
+    types: TYPES, spawn: SPAWN, uv: UV,
+    uvOn: function () { return uvOn; },
+    uvOwned: uvOwned, setUv: setUv, uvCode: uvCode,
+    uvRemote: function () { return uvRemote; },
+    conversions: function () { return conversions.slice(); },
+    _test: { chooseConversions: chooseConversions,
+             sampleValueAt: sampleValueAt, applyConversions: applyConversions,
+             restoreAll: restoreAll, crackPrism: crackPrism }
+  };
+  return WIN.DeadShiftW11;
+})();
+
+/* =====================================================================
+   WAVE 11 · INTEGRATION GLUE (protocol 3, additive)
+   - Two-person cargo: secondary holder's share counts toward the
+     Tallyman's appraisal (primary holder already counts via
+     carryingId).
+   - Mixed-version: a protocol-3 guest on an old build sends gear
+     without the Wave 11 "uv" field. Tag them _w11old: the pickers
+     warn, landing on the Glass Deep needs a confirming second pull
+     (ship + lobby paths), the guest gets a refresh toast in a format
+     old builds already render, and the Tallyman never appraises a
+     guest who cannot see it. Old guest on Glass falls back to Quarry
+     geometry (desync, not crash) — hence the confirm, not a hard block.
+   ===================================================================== */
+var W11GLUE = (function () {
+  function safe(fn, fb) { try { return fn(); } catch (e) { return fb; } }
+  function oldGuests() {
+    return safe(function () {
+      return (mp.crew || []).filter(function (e) {
+        return !e.isLocal && e._w11old && !e.disconnectedAt;
+      });
+    }, []);
+  }
+  safe(function () {
+    if (window.DeadShiftW11MON && DeadShiftW11MON.configure) {
+      DeadShiftW11MON.configure({ valueBonusFn: function (entry) {
+        var bonus = 0;
+        safe(function () {
+          var phys = window.DeadShiftW8PHYS;
+          if (!phys || !phys.cargoItems) return;
+          var states = phys._test && phys._test.cargoState;
+          phys.cargoItems().forEach(function (item) {
+            var cs = states && states[item.id];
+            if (cs && cs.holders && cs.holders.indexOf(entry.id) >= 0 &&
+                entry.carryingId !== item.id)
+              bonus += Math.round((item.value || 0) / 2);
+          });
+        });
+        return bonus;
+      } });
+    }
+  });
+  safe(function () {
+    var baseHello = hostHandleHello;
+    hostHandleHello = function (conn, msg) {
+      var entry = baseHello(conn, msg);
+      safe(function () {
+        if (!entry) return;
+        entry._w11old = !(msg && msg.gear && ("uv" in msg.gear));
+        if (entry._w11old) {
+          toast("⚠ A CREW MEMBER IS ON AN OLD BUILD — GLASS DEEP / TALLYMAN / NEW LOOT WILL NOT SYNC FOR THEM. THEY SHOULD REFRESH.", 6000);
+          mpSendToEntry(entry, { t: "event", kind: "toast", ms: 7000,
+            msg: "⚠ HOST IS ON WAVE 11 — REFRESH YOUR PAGE FOR THE GLASS DEEP, THE TALLYMAN AND NEW LOOT. OLD BUILD FALLS BACK TO QUARRY GEOMETRY THERE." });
+          if (typeof renderLobby === "function" && mp.state === "lobby") renderLobby();
+        }
+      });
+      return entry;
+    };
+  });
+  var armAt = 0;
+  safe(function () {
+    var baseStart = hostStartShift;
+    hostStartShift = function () {
+      var finale = safe(function () {
+        return (save.seals || []).filter(Boolean).length === 3 && !save.ended;
+      }, false);
+      if (safe(function () { return mpIsHost(); }, false) && !finale &&
+          safe(function () { return save.map; }, "") === "glass" &&
+          oldGuests().length &&
+          Date.now() > (window.__w11GlassOkUntil || 0)) {
+        if (Date.now() - armAt <= 8000) {
+          window.__w11GlassOkUntil = Date.now() + 10000;
+        } else {
+          armAt = Date.now();
+          toast("⚠ OLD-BUILD GUEST ABOARD — THE GLASS DEEP WILL NOT SYNC FOR THEM. START AGAIN TO LAND ANYWAY", 5000);
+          return;
+        }
+      }
+      baseStart();
+    };
+  });
+  window.DeadShiftW11GLUE = { version: "WAVE 11 · BUILD 1.11.0 · PROTOCOL 3", oldGuests: oldGuests };
+  return window.DeadShiftW11GLUE;
+})();
 
 /* Start the render loop after DOMContentLoaded: the first frame pays
    shader compilation for the whole scene, and on software WebGL that
