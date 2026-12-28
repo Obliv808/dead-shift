@@ -483,6 +483,73 @@
     background:rgba(8,7,5,.75); color:#e8e0d0; border:1px solid rgba(255,181,46,.55);
     font-family:ui-monospace, Consolas, monospace; font-size:11px; letter-spacing:.16em; }
   .overlay { background:radial-gradient(ellipse at center, rgba(5,4,3,.74) 0%, rgba(5,4,3,.5) 55%, rgba(3,3,4,.9) 100%); }
+
+  /* ---------- Settings panel ---------- */
+  .settings-panel {
+    max-width: 480px; margin: 18px auto 0; text-align: left;
+    background: rgba(8,7,5,.82); border: 1px solid rgba(255,181,46,.32);
+    padding: 14px 16px 16px; font-family: ui-monospace, Consolas, monospace;
+  }
+  .settings-panel .sp-title {
+    font-size: 11px; letter-spacing: .26em; color: #ffb52e; margin-bottom: 12px; text-align: center;
+  }
+  .setting-row {
+    display: flex; align-items: center; gap: 12px; margin-bottom: 11px;
+    font-size: 12.5px; color: #d8cdb4; letter-spacing: .06em;
+  }
+  .setting-row label { flex: 1; min-width: 0; }
+  .setting-row .val {
+    width: 48px; text-align: right; color: #57f2d8; font-variant-numeric: tabular-nums;
+    font-size: 12px; letter-spacing: .04em;
+  }
+  .setting-row input[type=range] {
+    pointer-events: auto; width: 130px; height: 6px; appearance: none; -webkit-appearance: none;
+    background: rgba(232,224,208,.18); border-radius: 2px; outline: none; cursor: pointer;
+  }
+  .setting-row input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+    background: #ffb52e; cursor: pointer; box-shadow: 0 0 8px rgba(255,181,46,.4);
+  }
+  .setting-row input[type=range]::-moz-range-thumb {
+    width: 14px; height: 14px; border-radius: 50%; border: none;
+    background: #ffb52e; cursor: pointer;
+  }
+  .setting-toggle {
+    pointer-events: auto; min-height: 32px; padding: 4px 14px; cursor: pointer;
+    background: rgba(14,12,9,.9); border: 1px solid rgba(232,224,208,.35); color: #e8e0d0;
+    font-family: ui-monospace, Consolas, monospace; font-size: 12px; letter-spacing: .1em;
+  }
+  .setting-toggle.on { border-color: #57f2d8; color: #57f2d8; }
+  #start-settings-slot.hidden { display: none; }
+  @media (max-height: 860px) {
+    #pause-overlay .panel { padding: 2px 6px; }
+    #pause-overlay h2 { font-size: 34px; margin-bottom: 2px; }
+    #pause-overlay .brief { display: none; }
+    #pause-overlay .mission-tag { margin: 4px 0 10px; }
+    #pause-overlay .big-btn { min-height: 46px; padding: 10px 36px; }
+    #pause-overlay .settings-panel { margin-top: 10px; padding: 10px 14px 8px; }
+    #pause-overlay .setting-row { margin-bottom: 7px; }
+    #pause-overlay .ghost-btn { margin-top: 8px; min-height: 38px; padding: 7px 22px; }
+  }
+  .settings-actions { text-align: center; margin-top: 8px; }
+  .tip-toast {
+    position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%);
+    font-family: ui-monospace, Consolas, monospace; font-size: 13.5px; letter-spacing: .08em;
+    color: #e8ffe0; background: rgba(6,12,8,.88); border: 1px solid rgba(87,242,216,.45);
+    padding: 10px 18px; max-width: min(92vw, 520px); text-align: center; line-height: 1.5;
+    opacity: 0; transition: opacity .35s, transform .35s; pointer-events: none; z-index: 8;
+    box-shadow: 0 6px 24px rgba(0,0,0,.5);
+  }
+  .tip-toast.show { opacity: 1; transform: translateX(-50%) translateY(-6px); }
+  .tip-toast b { color: #57f2d8; }
+  #objective-extra {
+    display: block; margin-top: 3px; font-size: 11px; letter-spacing: .08em; color: #a99c83;
+  }
+  #objective-extra b { color: #c99aff; }
+  .threat-foreman { color: #ffb52e !important; }
+  .threat-auditor { color: #c99aff !important; }
+  .threat-beast { color: #ff8a5c !important; }
+
 </style>
 </head>
 <body>
@@ -499,6 +566,7 @@
     <div class="label" id="timer-label">SHIFT TIME</div>
     <div id="hud-timer">6:00</div>
     <div id="hud-objective">RECOVER <b>$500</b> OF LOOT → EXTRACTION PAD</div>
+    <div id="objective-extra"></div>
   </div>
   <div id="hud-minerals" class="hud-plate">
     <div class="label">LOOT BANKED</div>
@@ -511,6 +579,7 @@
     <div id="extract-track"><div id="extract-bar"></div></div>
   </div>
   <div id="toast"></div>
+  <div id="tip-toast" class="tip-toast"></div>
   <div id="hud-bottom-left">
     <div class="meter" id="health-wrap"><div class="label"><span>HEALTH</span><span id="health-num">100</span></div>
       <div class="meter-track"><div class="meter-bar" id="health-bar"></div></div></div>
@@ -583,6 +652,8 @@
     <button id="drag-btn" class="ghost-btn" type="button">PLAY WITH DRAG-TO-LOOK INSTEAD</button>
     <button id="fullscreen-btn" class="ghost-btn show" type="button">OPEN FULLSCREEN</button>
     <div id="fullscreen-note" class="fine-print" style="margin-top:8px;"></div>
+    <button id="start-settings-btn" class="ghost-btn show" type="button">SETTINGS</button>
+    <div id="start-settings-slot" class="hidden"></div>
     <div class="mp-block">
       <div class="mp-title">— CO-OP · UP TO 4 MINERS —</div>
       <p>Work the same shift together: shared quota (scaled up for crew size), shared
@@ -709,6 +780,37 @@
     <button id="resume-btn" class="big-btn" type="button">▶&nbsp; RESUME SHIFT</button>
     <button id="pause-capture-btn" class="ghost-btn" type="button">TRY MOUSE CAPTURE INSTEAD OF DRAG-TO-LOOK</button>
     <div id="pause-error" class="fine-print" style="color:#ffb59d;"></div>
+    <div class="settings-panel" id="pause-settings">
+      <div class="sp-title">— SETTINGS —</div>
+      <div class="setting-row">
+        <label>Look sensitivity</label>
+        <input type="range" id="set-sens" min="40" max="200" value="100" />
+        <span class="val" id="set-sens-val">1.0×</span>
+      </div>
+      <div class="setting-row">
+        <label>Field of view</label>
+        <input type="range" id="set-fov" min="60" max="100" value="74" />
+        <span class="val" id="set-fov-val">74°</span>
+      </div>
+      <div class="setting-row">
+        <label>Master volume</label>
+        <input type="range" id="set-vol" min="0" max="100" value="90" />
+        <span class="val" id="set-vol-val">90%</span>
+      </div>
+      <div class="setting-row">
+        <label>Music volume</label>
+        <input type="range" id="set-music" min="0" max="100" value="100" />
+        <span class="val" id="set-music-val">100%</span>
+      </div>
+      <div class="setting-row">
+        <label>Reduce motion</label>
+        <button type="button" class="setting-toggle" id="set-motion">OFF</button>
+      </div>
+      <div class="setting-row">
+        <label>Graphics</label>
+        <button type="button" class="setting-toggle" id="set-gfx">HIGH</button>
+      </div>
+    </div>
     <button id="restart-btn-pause" class="ghost-btn show" type="button">RESTART SHIFT</button>
     <button id="abandon-btn" class="ghost-btn show" type="button">ABANDON SHIFT — BACK TO HQ</button>
   </div>
@@ -1224,6 +1326,160 @@ try {
 function persistSave() {
   try { window.localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* private mode etc. */ }
 }
+
+/* ---------------- Player settings (persisted) ---------------- */
+var SETTINGS_KEY = "deadShiftSettingsV1";
+var settings = {
+  sens: 1.0,       // multiplier on base look speed
+  fov: 74,
+  volume: 0.9,     // master 0-1
+  musicVol: 1.0,   // relative music layer; 1.0 = pre-settings volume
+  reduceMotion: false,
+  seenTips: []     // onboarding tips shown (NOT field notes; those live in save.notes)
+};
+function loadSettings() {
+  try {
+    var raw = window.localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return;
+    var o = JSON.parse(raw);
+    if (typeof o.sens === "number") settings.sens = Math.max(0.4, Math.min(2.0, o.sens));
+    if (typeof o.fov === "number") settings.fov = Math.max(60, Math.min(100, o.fov | 0));
+    if (typeof o.volume === "number") settings.volume = Math.max(0, Math.min(1, o.volume));
+    if (typeof o.musicVol === "number") settings.musicVol = Math.max(0, Math.min(1, o.musicVol));
+    if (typeof o.reduceMotion === "boolean") settings.reduceMotion = o.reduceMotion;
+    if (Array.isArray(o.seenTips)) settings.seenTips = o.seenTips.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 8 && a.indexOf(n) === i; });
+  } catch (e) {}
+}
+function persistSettings() {
+  try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+}
+loadSettings();
+
+function applyVolumeSettings() {
+  try {
+    if (masterGain && settings) {
+      masterGain.gain.value = muted ? 0 : settings.volume;
+    }
+  } catch (e) {}
+}
+function applyFov() {
+  try {
+    if (typeof camera !== "undefined" && camera && settings) {
+      camera.fov = settings.fov;
+      camera.updateProjectionMatrix();
+    }
+  } catch (e) {}
+}
+function syncSettingsUI() {
+  var sensEl = document.getElementById("set-sens");
+  var fovEl = document.getElementById("set-fov");
+  var volEl = document.getElementById("set-vol");
+  var musEl = document.getElementById("set-music");
+  var motEl = document.getElementById("set-motion");
+  var gfxEl = document.getElementById("set-gfx");
+  if (!sensEl) return;
+  sensEl.value = Math.round(settings.sens * 100);
+  document.getElementById("set-sens-val").textContent = settings.sens.toFixed(1) + "×";
+  fovEl.value = settings.fov;
+  document.getElementById("set-fov-val").textContent = settings.fov + "°";
+  volEl.value = Math.round(settings.volume * 100);
+  document.getElementById("set-vol-val").textContent = Math.round(settings.volume * 100) + "%";
+  musEl.value = Math.round(settings.musicVol * 100);
+  document.getElementById("set-music-val").textContent = Math.round(settings.musicVol * 100) + "%";
+  motEl.textContent = settings.reduceMotion ? "ON" : "OFF";
+  motEl.classList.toggle("on", settings.reduceMotion);
+  if (gfxEl && typeof GFX !== "undefined" && GFX.quality) {
+    gfxEl.textContent = GFX.quality().toUpperCase();
+  }
+}
+function settingsPanelHome() {
+  var panel = document.getElementById("pause-settings");
+  var anchor = document.getElementById("restart-btn-pause");
+  if (panel && anchor && panel.parentNode !== anchor.parentNode) {
+    anchor.parentNode.insertBefore(panel, anchor);
+  }
+  var slot = document.getElementById("start-settings-slot");
+  if (slot) slot.classList.add("hidden");
+}
+function wireSettingsUI() {
+  function bindRange(id, valId, apply) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("input", function () {
+      apply(Number(el.value));
+      persistSettings();
+      syncSettingsUI();
+    });
+  }
+  bindRange("set-sens", "set-sens-val", function (v) { settings.sens = v / 100; });
+  bindRange("set-fov", "set-fov-val", function (v) { settings.fov = v | 0; applyFov(); });
+  bindRange("set-vol", "set-vol-val", function (v) { settings.volume = v / 100; applyVolumeSettings(); });
+  bindRange("set-music", "set-music-val", function (v) { settings.musicVol = v / 100; });
+  var mot = document.getElementById("set-motion");
+  if (mot) mot.addEventListener("click", function () {
+    settings.reduceMotion = !settings.reduceMotion;
+    persistSettings();
+    if (window.__dsReduceMotionSync) window.__dsReduceMotionSync();
+    syncSettingsUI();
+    toast(settings.reduceMotion ? "REDUCED MOTION ON" : "REDUCED MOTION OFF", 1400);
+  });
+  var gfx = document.getElementById("set-gfx");
+  if (gfx) gfx.addEventListener("click", function () {
+    if (typeof GFX !== "undefined" && GFX.cycle) GFX.cycle();
+    else { var btns = document.querySelectorAll(".gfx-btn"); if (btns.length) btns[0].click(); }
+    syncSettingsUI();
+  });
+  var startBtn = document.getElementById("start-settings-btn");
+  var startSlot = document.getElementById("start-settings-slot");
+  if (startBtn && startSlot) startBtn.addEventListener("click", function () {
+    var panel = document.getElementById("pause-settings");
+    if (!panel) return;
+    if (panel.parentNode === startSlot) {
+      settingsPanelHome();
+      startSlot.classList.add("hidden");
+    } else {
+      startSlot.appendChild(panel);
+      startSlot.classList.remove("hidden");
+      syncSettingsUI();
+    }
+  });
+}
+
+/* ---------------- First-time tips / onboarding ---------------- */
+var TIP_DEFS = {
+  torch: { id: 0, text: "Your <b>torch</b> is the only real light. Toggle with <b>F</b>. Some things can see it." },
+  flare: { id: 1, text: "Press <b>X</b> to throw a <b>flare</b> — temporary light and a loud distraction." },
+  seal:  { id: 2, text: "<b>Seal Stones</b> are the company's real objective. Recover all three across the days." },
+  crouch:{ id: 3, text: "Crouch with <b>C</b> to stay quiet. Sprinting and dropped heavy loot attract attention." },
+  auditor:{ id: 4, text: "<b>The Auditor</b> only moves when you look away. Face it squarely to freeze it." },
+  extract:{ id: 5, text: "Stand on the glowing pad and <b>hold E</b> to extract. Quota must be met for a payout." },
+  heavy: { id: 6, text: "Heavy loot (cores, ingots) slows you. Drop with <b>E</b> if you need to run." },
+  battery:{ id: 7, text: "Blue-glowing batteries restore flashlight charge. Keep an eye on the meter." }
+};
+function tipSeen(id) {
+  return Array.isArray(settings.seenTips) && settings.seenTips.indexOf(id) >= 0;
+}
+function markTip(id) {
+  if (tipSeen(id)) return;
+  if (!Array.isArray(settings.seenTips)) settings.seenTips = [];
+  settings.seenTips.push(id);
+  persistSettings();
+}
+var tipTimer = null;
+function showTip(key, force) {
+  var def = TIP_DEFS[key];
+  if (!def) return;
+  if (!force && tipSeen(def.id)) return;
+  markTip(def.id);
+  var el = document.getElementById("tip-toast");
+  if (!el) return;
+  el.innerHTML = def.text;
+  el.classList.add("show");
+  if (tipTimer) clearTimeout(tipTimer);
+  tipTimer = setTimeout(function () { el.classList.remove("show"); }, 5200);
+}
+
+
 /* One day's tuning. Loot value growth (+22%/day on a ~$1,500 pool)
    outpaces quota growth (+$150/day), so quota stays reachable even
    as trips get riskier; the clock gains 30s every third day. */
@@ -2681,7 +2937,7 @@ function ensureAudio() {
     try {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       masterGain = audioCtx.createGain();
-      masterGain.gain.value = muted ? 0 : 0.9;
+      masterGain.gain.value = muted ? 0 : ((typeof settings !== 'undefined' && settings) ? settings.volume : 0.9);
       masterGain.connect(audioCtx.destination);
       initMusic();
     } catch (e) { /* no audio */ }
@@ -2690,7 +2946,7 @@ function ensureAudio() {
 }
 function toggleMute() {
   muted = !muted;
-  if (masterGain) masterGain.gain.value = muted ? 0 : 0.9;
+  if (masterGain) masterGain.gain.value = muted ? 0 : ((typeof settings !== 'undefined' && settings) ? settings.volume : 0.9);
   document.getElementById("btn-mute").classList.toggle("on", muted);
   toast(muted ? "SOUND MUTED" : "SOUND ON", 1400);
 }
@@ -2836,12 +3092,12 @@ function desiredMusicLevels() {
       if (aDistP < 15 && !auditor.observed) levels.tension = Math.max(levels.tension, 0.7);
     }
     if (overtime) levels.alarm = 0.6;
-    levels.overall = 0.26;                   // keep playing, turned down
+    levels.overall = 0.26 * ((typeof settings !== 'undefined' && settings) ? settings.musicVol : 1);                   // keep playing, turned down
     return levels;
   }
   if (gameState !== "playing") return levels;   // menu / won / failed: resolve to silence
   levels.explore = 1;
-  levels.overall = 0.78;
+  levels.overall = 0.78 * ((typeof settings !== 'undefined' && settings) ? settings.musicVol : 1);
   if (typeof monster !== "undefined" && monster) {
     if (monster.state === "chase" && !(monster.stunTimer > 0)) { levels.chase = 1; levels.tension = 0.35; levels.explore = 0.6; }
     else if (monster.stunTimer > 0) levels.tension = 0.7;
@@ -3044,7 +3300,12 @@ var isTouch = window.matchMedia
   ? (window.matchMedia("(pointer: coarse)").matches &&
      !window.matchMedia("(pointer: fine)").matches)
   : ("ontouchstart" in window);
-var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+var systemReduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+var reduceMotion = systemReduceMotion || settings.reduceMotion;
+// keep in sync when player toggles the setting
+Object.defineProperty(window, "__dsReduceMotionSync", { value: function () {
+  reduceMotion = systemReduceMotion || settings.reduceMotion;
+}, writable: false });
 
 /* ---------------- HUD helpers ---------------- */
 var el = {};
@@ -3066,8 +3327,8 @@ function toast(msg, ms) {
 function updateObjective() {
   var obj = el["hud-objective"];
   var deep = X.objective();
-  if (deep) { obj.innerHTML = deep; return; }
-  if (overtime) {
+  if (deep) { obj.innerHTML = deep; }
+  else if (overtime) {
     obj.innerHTML = quotaMet ? "OVERTIME — <b>EXTRACT NOW!</b>" : "OVERTIME — QUOTA MISSED, <b>GET OUT OR DON'T</b>";
   } else if (carrying || backpackItem) {
     var held = [carrying, backpackItem].filter(Boolean);
@@ -3076,12 +3337,26 @@ function updateObjective() {
       " ($" + heldValue + ")</b> ON THE EXTRACTION PAD";
   } else if (quotaMet) {
     obj.innerHTML = "QUOTA MET — STAND ON THE PAD, <b>HOLD E TO EXTRACT</b>";
+    showTip("extract");
   } else if (gateOpen) {
     obj.innerHTML = "DEEP CHAMBER OPEN — BEST LOOT IS <b>NORTH-EAST</b> · $" + bankedMoney + " / $" + QUOTA;
   } else if (bankedMoney >= 200) {
     obj.innerHTML = "$" + bankedMoney + " / $" + QUOTA + " — DEEP GATE NEEDS <b>GENERATOR POWER</b> · RICH LOOT IN THE <b>EAST WING</b>";
   } else {
     obj.innerHTML = "RECOVER <b>$" + QUOTA + "</b> OF LOOT → EXTRACTION PAD";
+  }
+  // Seal progress line
+  var extra = document.getElementById("objective-extra");
+  if (extra) {
+    var seals = (save.seals || []).filter(Boolean).length;
+    if (seals > 0 || save.day >= 2) {
+      extra.innerHTML = "SEAL STONES <b>" + seals + " / 3</b>" +
+        (seals >= 3 ? " — FINALE UNLOCKED" : "");
+      extra.style.display = "";
+    } else {
+      extra.innerHTML = "";
+      extra.style.display = "none";
+    }
   }
 }
 function refreshHUD() {
@@ -3366,6 +3641,7 @@ function interact() {
         showCarriedVisual();
         sfx("pickup");
         toast(carrying.name.toUpperCase() + " SECURED ($" + carrying.value + ") — RETURN TO EXTRACTION", 2600);
+        if (carrying.heavy) showTip("heavy");
       }
     } else if (target.kind === "medkit") {
       if (health >= 100) { toast("HEALTH FULL — SAVE IT FOR LATER", 1800); return; }
@@ -3377,6 +3653,7 @@ function interact() {
       if (battery >= maxBattery) { toast("FLASHLIGHT FULL — SAVE IT FOR LATER", 1800); return; }
       battery = Math.min(maxBattery, battery + (save.upgrades.battery ? 75 : 50));
       lowBatteryWarned = battery > 25;
+      showTip("battery");
       target.item.available = false; target.item.group.visible = false;
       sfx("battery");
       toast("BATTERY SWAPPED — FLASHLIGHT " + Math.ceil(battery) + "%" + (flashOn ? "" : " · PRESS F"), 2200);
@@ -3597,10 +3874,13 @@ function finishShift(won, titleHtml, reason) {
     save.day += 1;
     persistSave();
     var next = dayConfig(save.day);
+    var sealsDone = (save.seals || []).filter(Boolean).length;
     el["win-stats"].innerHTML = endShiftStats(
       "LOOT&nbsp; <b>$" + bankedMoney + "</b> · SPEED BONUS&nbsp; <b>$" + bonus + "</b>" +
       (overtime ? " (overtime: no bonus)" : " ($2/sec to spare)") + "<br>" +
       "COMPANY PAYOUT&nbsp; <b>$" + payout + "</b> → BANK <b>$" + save.bank + "</b><br>" +
+      "SEAL STONES&nbsp; <b>" + sealsDone + " / 3</b>" +
+      (sealsDone >= 3 ? " — ALL RECOVERED" : "") + "<br>" +
       "DAY " + finishedDay + " COMPLETE · NEXT: <b>DAY " + save.day + "</b> — QUOTA $" +
       next.quota + " IN " + fmtTime(next.shiftLen), finishedDay);
     document.getElementById("win-overlay").classList.remove("hidden");
@@ -3813,6 +4093,8 @@ function beginPlay(mode) {
   localPaused = false;
   mpSendGuestState();   // drop-in: host's view of us is current now
   document.body.classList.add("playing");
+  setTimeout(function () { showTip("torch"); }, 1800);
+  setTimeout(function () { showTip("crouch"); }, 9000);
   // in co-op the host clock starts once (host's first drop-in) and is
   // never reset by a local pause/resume or a guest dropping in late
   if (!(mpActive() && mp.clockRunning)) {
@@ -3830,6 +4112,7 @@ function beginPlay(mode) {
 }
 function pauseGame() {
   if (gameState !== "playing") return;
+  settingsPanelHome();
   if (mpActive()) {
     // co-op pause is local only: overlay up, input off, world keeps
     // running (host still simulates; guest still syncs)
@@ -3844,6 +4127,7 @@ function pauseGame() {
     document.getElementById("abandon-btn").textContent =
       mpIsHost() ? "END SESSION FOR EVERYONE" : "LEAVE ROOM — BACK TO START";
     document.getElementById("pause-overlay").classList.remove("hidden");
+    syncSettingsUI();
     return;
   }
   gameState = "paused";
@@ -3856,6 +4140,7 @@ function pauseGame() {
   document.getElementById("restart-btn-pause").style.display = "";
   document.getElementById("abandon-btn").textContent = "ABANDON SHIFT — BACK TO HQ";
   document.getElementById("pause-overlay").classList.remove("hidden");
+  syncSettingsUI();
 }
 function resumeFromPause() {
   localPaused = false;
@@ -4189,14 +4474,14 @@ document.addEventListener("mousemove", function (e) {
   }
   if (gameState !== "playing" || localPaused) return;
   if (lookMode === "lock" && document.pointerLockElement === canvas) {
-    player.yaw -= e.movementX * 0.0021;
-    player.pitch -= e.movementY * 0.0021;
+    player.yaw -= e.movementX * 0.0021 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
+    player.pitch -= e.movementY * 0.0021 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
     player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
   } else if (lookMode === "drag" && dragLook.active) {
     var dx = e.clientX - dragLook.x, dy = e.clientY - dragLook.y;
     dragLook.moved += Math.abs(dx) + Math.abs(dy);
-    player.yaw -= dx * 0.0024;
-    player.pitch -= dy * 0.0024;
+    player.yaw -= dx * 0.0024 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
+    player.pitch -= dy * 0.0024 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
     player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
     dragLook.x = e.clientX; dragLook.y = e.clientY;
   }
@@ -4265,9 +4550,9 @@ window.addEventListener("keydown", function (e) {
     if (code === "KeyG") useStunDevice();
     if (code === "KeyQ") swapCarried();
     if (code === "KeyH") useStockedMedkit();
-    if (code === "KeyX") X.throwFlare();
-    if (code === "KeyV" && mpActive()) sendPing();
-    if (code === "KeyF" && !localDead) { setFlashlight(!flashOn); sfx("click"); }
+    if (code === "KeyX") { X.throwFlare(); showTip("flare"); }
+    if (code === "KeyV" && mpActive()) { sendPing(); }
+    if (code === "KeyF" && !localDead) { setFlashlight(!flashOn); sfx("click"); showTip("torch"); }
     if (code === "KeyM") toggleMute();
     if (code === "Space") jumpQueued = true;
     if (code === "KeyP") {
@@ -4317,8 +4602,8 @@ var touchSprint = false, touchCrouch = false;
   });
   canvas.addEventListener("pointermove", function (e) {
     if (e.pointerId !== lookTouch.id || gameState !== "playing") return;
-    player.yaw -= (e.clientX - lookTouch.x) * 0.005;
-    player.pitch -= (e.clientY - lookTouch.y) * 0.005;
+    player.yaw -= (e.clientX - lookTouch.x) * 0.005 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
+    player.pitch -= (e.clientY - lookTouch.y) * 0.005 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
     player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
     lookTouch.x = e.clientX; lookTouch.y = e.clientY;
   });
@@ -5524,7 +5809,7 @@ function updateDangerHUD() {
     } else if (auditor.active && auditor.windup > 0 && !auditor.observed && !(auditor.stunTimer > 0)) {
       danger = "⚠ THE AUDITOR IS RIGHT BEHIND YOU — LOOK AT IT!"; hunting = true;
     } else if (auditor.active && distA < 7 && !auditor.observed && !(auditor.stunTimer > 0)) {
-      danger = "◉ PAPERWORK, CLOSE — TURN AND LOOK AT IT"; hunting = true;
+      danger = "◉ PAPERWORK, CLOSE — TURN AND LOOK AT IT"; hunting = true; showTip("auditor");
     } else if ((monster.state === "investigate" || monster.state === "search") &&
                distF < 18 && !(monster.stunTimer > 0)) {
       danger = "◉ SOMETHING IS LOOKING FOR YOU";
@@ -5548,6 +5833,9 @@ function updateDangerHUD() {
     el["danger"].textContent = danger;
     el["danger"].classList.toggle("show", !!danger);
     el["danger"].classList.toggle("hunting", hunting);
+    el["danger"].classList.toggle("threat-foreman", danger.indexOf("FOREMAN") >= 0);
+    el["danger"].classList.toggle("threat-auditor", danger.indexOf("AUDITOR") >= 0 || danger.indexOf("PAPERWORK") >= 0);
+    el["danger"].classList.toggle("threat-beast", danger.indexOf("BEAST") >= 0 || danger.indexOf("THING") >= 0);
   }
 }
 (function buildAuditor() {
@@ -6213,7 +6501,8 @@ function updatePlayer(dt) {
   }
 
   // gentle FOV kick while sprinting
-  var targetFov = sprinting ? 79 : 74;
+  var baseFov = (typeof settings !== 'undefined' && settings) ? settings.fov : 74;
+  var targetFov = (sprinting && !reduceMotion) ? baseFov + 5 : baseFov;
   if (Math.abs(camera.fov - targetFov) > 0.05) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
     camera.updateProjectionMatrix();
@@ -6402,7 +6691,8 @@ function menuCamera(t) {
   camera.rotation.y = -0.62 + sway;
   camera.rotation.x = -0.03 + (reduceMotion ? 0 : Math.sin(t * 0.00023) * 0.03);
   camera.rotation.z = 0;
-  if (camera.fov !== 74) { camera.fov = 74; camera.updateProjectionMatrix(); }
+  var menuFov = (typeof settings !== 'undefined' && settings) ? settings.fov : 74;
+  if (camera.fov !== menuFov) { camera.fov = menuFov; camera.updateProjectionMatrix(); }
 }
 
 /* ---------------- Main loop (fixed-step update) ---------------- */
@@ -6416,9 +6706,10 @@ function animate(now) {
     lastTime = now;
     if (gameState === "playing" && lookMode === "drag" && !localPaused &&
         (edgeLook.x || edgeLook.y)) {
-      player.yaw -= edgeLook.x * 1.7 * frameDt;
+      var edgeSens = (typeof settings !== 'undefined' && settings) ? settings.sens : 1;
+      player.yaw -= edgeLook.x * 1.7 * frameDt * edgeSens;
       player.pitch = Math.max(-1.45, Math.min(1.45,
-        player.pitch - edgeLook.y * 1.1 * frameDt));
+        player.pitch - edgeLook.y * 1.1 * frameDt * edgeSens));
     }
     accumulator += frameDt;
     var steps = 0;
@@ -9666,6 +9957,7 @@ var X = (function () {
     if (p.kind === "seal") {
       var msg = "SEAL STONE RECOVERED — FINISH THE SHIFT TO KEEP IT";
       toast(msg, 3600);
+      showTip("seal", true);
       if (mpIsHost()) mpBroadcast({ t: "event", kind: "toast", msg: msg, ms: 3600 });
     }
   }
@@ -10515,6 +10807,13 @@ var GFX = (function () {
     lampRigs.forEach(function (l) { l.cone.visible = QUALITY !== "low"; });
     document.querySelectorAll(".gfx-btn").forEach(function (b) { b.textContent = "GRAPHICS: " + QUALITY.toUpperCase(); });
   }
+  function cycleQuality() {
+    QUALITY = QUALITY === "high" ? "medium" : QUALITY === "medium" ? "low" : "high";
+    userChose = true;
+    try { window.localStorage.setItem(GFX_KEY, QUALITY); } catch (er) {}
+    applyQuality();
+    return QUALITY;
+  }
   function buttons() {
     document.querySelectorAll(".overlay").forEach(function (o) {
       if (o.id === "dropin-overlay" || o.id === "lobby-overlay" || o.id === "hq-overlay") return;
@@ -10522,10 +10821,7 @@ var GFX = (function () {
       b.type = "button"; b.className = "gfx-btn";
       b.addEventListener("click", function (e) {
         e.stopPropagation();
-        QUALITY = QUALITY === "high" ? "medium" : QUALITY === "medium" ? "low" : "high";
-        userChose = true;
-        try { window.localStorage.setItem(GFX_KEY, QUALITY); } catch (er) {}
-        applyQuality();
+        cycleQuality();
       });
       o.appendChild(b);
     });
@@ -10602,10 +10898,13 @@ var GFX = (function () {
     if (QUALITY === "low") { renderer.setRenderTarget(null); renderer.render(scene, camera); }
     else renderPost(now);
   }
-  return { init: init, render: render, dressCrew: dressCrew, quality: function () { return QUALITY; } };
+  return { init: init, render: render, dressCrew: dressCrew, quality: function () { return QUALITY; }, cycle: cycleQuality };
 })();
 
 GFX.init();
+wireSettingsUI();
+applyFov();
+applyVolumeSettings();
 applyUpgrades();
 resetGame();   // sets day quota/clock, gear charges, loot values from the save
 refreshStartProgress();
