@@ -711,7 +711,7 @@
       Batteries glow blue. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
-    <div class="version-tag" id="version-tag">WAVE 5 · BUILD 1.5.0 · PROTOCOL 3</div>
+    <div class="version-tag" id="version-tag">WAVE 6 · BUILD 1.6.0 · PROTOCOL 3</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -1444,6 +1444,9 @@ var settings = {
   musicVol: 1.0,   // relative music layer; 1.0 = pre-settings volume
   reduceMotion: false,
   showPerf: false,
+  atmosphere: "low",   // Wave 6 dust: off | low | high (Low default; playtest: too much)
+  mouseSmooth: false,  // Wave 6 optional look smoothing (raw is default)
+  audioPreset: "headphones", // Wave 6: headphones | laptop
   seenTips: []     // onboarding tips shown (NOT field notes; those live in save.notes)
 };
 function loadSettings() {
@@ -1457,6 +1460,9 @@ function loadSettings() {
     if (typeof o.musicVol === "number") settings.musicVol = Math.max(0, Math.min(1, o.musicVol));
     if (typeof o.reduceMotion === "boolean") settings.reduceMotion = o.reduceMotion;
     if (typeof o.showPerf === "boolean") settings.showPerf = o.showPerf;
+    if (o.atmosphere === "off" || o.atmosphere === "low" || o.atmosphere === "high") settings.atmosphere = o.atmosphere;
+    if (typeof o.mouseSmooth === "boolean") settings.mouseSmooth = o.mouseSmooth;
+    if (o.audioPreset === "headphones" || o.audioPreset === "laptop") settings.audioPreset = o.audioPreset;
     if (Array.isArray(o.seenTips)) settings.seenTips = o.seenTips.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 8 && a.indexOf(n) === i; });
   } catch (e) {}
 }
@@ -1647,7 +1653,7 @@ var STORE = [
         (lvl >= 3 ? "Stock full." : "Found medkits in the Quarry still work too."); } },
   { id: "sensor", name: "Motion Sensor", max: 1, prices: [300], unlock: 2,
     levelLabel: function (lvl) { return lvl ? "FITTED · R TOGGLES" : "NOT ISSUED · CAREER LV 2"; },
-    desc: function () { return "R toggles a motion ping: direction + distance band to the nearest thing moving in the dark. Runs on its own cell — pings cost charge, and it cannot tell you WHAT it found."; } },
+    desc: function () { return "R toggles a motion ping: direction + rough distance (nearest 5m) to the nearest thing moving in the dark. Runs on its own cell — pings cost charge, and it cannot tell you WHAT it found."; } },
   { id: "decoy", name: "Decoy Noisemaker", max: 2, prices: [300, 250], unlock: 3,
     levelLabel: function (lvl) { return lvl === 0 ? "NOT ISSUED · CAREER LV 3" : "ISSUED · " + (lvl + 1) + " PER SHIFT · Z"; },
     desc: function () { return "Z throws a clattering decoy that screams for 6 seconds. The Foreman and the Hush go to investigate IT instead of you. Mk.2 carries 3 per shift."; } },
@@ -2103,9 +2109,10 @@ var dust, dustPos;
   var geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
   dust = new THREE.Points(geo, new THREE.PointsMaterial({
-    map: glowTex, color: 0xd8c9a8, size: 0.055, transparent: true, opacity: 0.5,
+    map: glowTex, color: 0xd8c9a8, size: 0.03, transparent: true, opacity: 0.1,
     depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true
   }));
+  dust.geometry.setDrawRange(0, 140); // Wave 6: was all 900
   scene.add(dust);
 })();
 
@@ -4608,15 +4615,29 @@ document.addEventListener("mousemove", function (e) {
   }
   if (gameState !== "playing" || localPaused) return;
   if (lookMode === "lock" && document.pointerLockElement === canvas) {
-    player.yaw -= e.movementX * 0.0021 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
-    player.pitch -= e.movementY * 0.0021 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
-    player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
+    var _k = 0.0021 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
+    if (settings.mouseSmooth && window.__w6Look) {
+      window.__w6Look.yaw -= e.movementX * _k;
+      window.__w6Look.pitch = Math.max(-1.45, Math.min(1.45, window.__w6Look.pitch - e.movementY * _k));
+    } else {
+      player.yaw -= e.movementX * _k;
+      player.pitch -= e.movementY * _k;
+      player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
+      if (window.__w6Look) { window.__w6Look.yaw = player.yaw; window.__w6Look.pitch = player.pitch; }
+    }
   } else if (lookMode === "drag" && dragLook.active) {
     var dx = e.clientX - dragLook.x, dy = e.clientY - dragLook.y;
     dragLook.moved += Math.abs(dx) + Math.abs(dy);
-    player.yaw -= dx * 0.0024 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
-    player.pitch -= dy * 0.0024 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
-    player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
+    var _k2 = 0.0024 * ((typeof settings !== 'undefined' && settings) ? settings.sens : 1);
+    if (settings.mouseSmooth && window.__w6Look) {
+      window.__w6Look.yaw -= dx * _k2;
+      window.__w6Look.pitch = Math.max(-1.45, Math.min(1.45, window.__w6Look.pitch - dy * _k2));
+    } else {
+      player.yaw -= dx * _k2;
+      player.pitch -= dy * _k2;
+      player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
+      if (window.__w6Look) { window.__w6Look.yaw = player.yaw; window.__w6Look.pitch = player.pitch; }
+    }
     dragLook.x = e.clientX; dragLook.y = e.clientY;
   }
 });
@@ -4624,7 +4645,7 @@ document.addEventListener("mouseleave", function () { edgeLook.x = 0; edgeLook.y
 canvas.addEventListener("mousedown", function (e) {
   if (e.button === 1) {   // middle mouse: ping for the crew
     e.preventDefault();
-    if (gameState === "playing" && mpActive() && !localPaused) sendPing();
+    if (gameState === "playing" && !localPaused) sendPing();
     return;
   }
   if (gameState === "playing" && lookMode === "drag" &&
@@ -4641,9 +4662,18 @@ canvas.addEventListener("mousedown", function (e) {
 canvas.addEventListener("contextmenu", function (e) {
   if (gameState === "playing") e.preventDefault();
 });
-canvas.addEventListener("auxclick", function (e) { if (e.button === 1) e.preventDefault(); });
+canvas.addEventListener("auxclick", function (e) {
+  if (e.button === 1) { e.preventDefault();
+    if (gameState === "playing" && !localPaused) sendPing(); }
+});
+var _wheelAcc = 0, _wheelAt = 0;
 window.addEventListener("wheel", function (e) {
-  if (gameState === "playing" && Math.abs(e.deltaY) > 4) swapCarried();
+  if (gameState !== "playing" || localPaused) return;
+  var now = performance.now();
+  if (now - _wheelAt > 250) _wheelAcc = 0;
+  _wheelAt = now;
+  _wheelAcc += e.deltaY * (e.deltaMode === 1 ? 33 : 1);
+  if (Math.abs(_wheelAcc) >= 40) { _wheelAcc = 0; swapCarried(); }
 }, { passive: true });
 window.addEventListener("mouseup", function (e) {
   if (!dragLook.active || e.button !== dragLook.button) return;
@@ -4685,7 +4715,7 @@ window.addEventListener("keydown", function (e) {
     if (code === "KeyQ") swapCarried();
     if (code === "KeyH") useStockedMedkit();
     if (code === "KeyX") { X.throwFlare(); showTip("flare"); }
-    if (code === "KeyV" && mpActive()) { sendPing(); }
+    if (code === "KeyV") { sendPing(); }
     if (code === "KeyF" && !localDead) { setFlashlight(!flashOn); sfx("click"); showTip("torch"); }
     if (code === "KeyM") toggleMute();
     if (code === "Space") jumpQueued = true;
@@ -4772,7 +4802,7 @@ var touchSprint = false, touchCrouch = false;
   document.getElementById("btn-swap").addEventListener("click", function () { swapCarried(); });
   document.getElementById("btn-medkit").addEventListener("click", function () { useStockedMedkit(); });
   document.getElementById("btn-chat").addEventListener("click", function () { if (mpActive()) openChat(); });
-  document.getElementById("btn-ping").addEventListener("click", function () { if (mpActive()) sendPing(); });
+  document.getElementById("btn-ping").addEventListener("click", function () { sendPing(); });
 })();
 
 /* ---------------- The Foreman (first monster) ----------------
@@ -6407,7 +6437,7 @@ function updateAuditor(dt) {
   }
 
   /* movement by state (unobserved only — enforced above) */
-  var daySpeed = Math.min(5.6, 4.8 + Math.max(0, shiftCfg.day - 2) * 0.08);   // faster than a walk (4.6); sprint (7.4) still escapes
+  var daySpeed = Math.min(6.0, (4.8 + Math.max(0, shiftCfg.day - 2) * 0.08) * (shiftCfg.speedMult || 1)); // W6 uniform scaling   // faster than a walk (4.6); sprint (7.4) still escapes
   if (auditor.state === "stalk") {
     auditor.repathTimer -= dt;
     var goalMoved = !auditor.goal ||
@@ -6419,7 +6449,7 @@ function updateAuditor(dt) {
     }
     // menacing pace; faster crossing the map, a loom up close so the
     // whisper still gives you a fair chance to turn around
-    var speed = distP > 25 ? 6.4 : distP < 5 ? 2.8 : daySpeed;
+    var speed = distP > 25 ? Math.min(6.8, 6.4 * (shiftCfg.speedMult || 1)) : distP < 5 ? 2.8 * (shiftCfg.speedMult || 1) : daySpeed;
     if (overtime) speed = Math.min(6.6, speed + 0.3);
     var arrived = auditorFollowPath(dt, speed);
     if (arrived && Math.hypot(auditor.lastKnown.x - auditor.pos.x,
@@ -6445,7 +6475,7 @@ function updateAuditor(dt) {
         var sp = auditor.searchPoints.shift();
         setAuditorGoal(sp.x, sp.z);
       }
-      if (auditorFollowPath(dt, 3.6)) auditor.waitTimer = 0.7;
+      if (auditorFollowPath(dt, 3.6 * (shiftCfg.speedMult || 1))) auditor.waitTimer = 0.7;
     } else {
       startAuditorReposition(false);
     }
@@ -9161,8 +9191,12 @@ function sendChatFromInput() {
     mpSendToHost({ t: "chat", text: text });
   }
 }
+var _lastPingAt = 0;
 function sendPing() {
-  if (!mpActive() || gameState !== "playing" || localDead) return;
+  if (gameState !== "playing" || localDead) return;
+  var _now = performance.now();
+  if (_now - _lastPingAt < 350) return;   // mousedown+auxclick dedupe
+  _lastPingAt = _now;
   // march the view ray until it hits rock (or 18m)
   var cosP = Math.cos(player.pitch);
   var fx = -Math.sin(player.yaw) * cosP, fy = Math.sin(player.pitch),
@@ -9175,6 +9209,7 @@ function sendPing() {
   }
   var x = ex + fx * dist, y = Math.max(0.4, ey + fy * dist), z = ez + fz * dist;
   addPingMarker(x, y, z, mp.name || "You", save.suit);
+  if (!mpActive()) return;
   if (mpIsHost()) {
     mpBroadcast({ t: "event", kind: "ping", x: x, y: y, z: z,
                   name: mp.name, suit: save.suit });
@@ -9933,7 +9968,7 @@ var X = (function () {
       var d = Math.hypot(e.pos.x - b.pos.x, e.pos.z - b.pos.z);
       var hit = false;
       if (b.kind === "hush") hit = (e.noise || 0) > 0 && d < e.noise * 1.9 * dayCfg.hearMult;
-      else hit = e.flashOn && (d < 9 || (d < 28 && hasLOS(b.pos.x, b.pos.z, e.pos.x, e.pos.z)));
+      else hit = e.flashOn && (d < 9 * dayCfg.senseMult || (d < Math.min(34, 28 * dayCfg.senseMult) && hasLOS(b.pos.x, b.pos.z, e.pos.x, e.pos.z))); // W6 sense scaling
       if (hit && d < bs) { bs = d; best = { x: e.pos.x, z: e.pos.z, entry: e }; }
     });
     return best;
@@ -9972,8 +10007,10 @@ var X = (function () {
         b.state = "hunt"; b.lure = !!t.lure; goTo(b, t.x, t.z);
       }
     }
-    var fast = b.kind === "hush" ? 6.1 : 5.3;
-    var speed = b.state === "hunt" ? fast : b.state === "retreat" ? 4 : 1.7;
+    var fast = Math.min(b.kind === "hush" ? 6.6 : 5.9,
+      (b.kind === "hush" ? 6.1 : 5.3) * (shiftCfg.speedMult || 1)); // W6 uniform scaling, capped under sprint
+    var speed = b.state === "hunt" ? fast
+      : b.state === "retreat" ? 4 * (shiftCfg.speedMult || 1) : 1.7;
     if (finaleRage) speed += 0.5;
     var ox = b.pos.x, oz = b.pos.z;
     var done = follow(b, dt, speed);
@@ -10080,7 +10117,7 @@ var X = (function () {
     moteS.push([Math.cos(a) * rr, Math.sin(a) * rr, -d, Math.random() * 6.28]);
   }
   moteGeo.setAttribute("position", new THREE.BufferAttribute(moteP, 3));
-  var moteMat = new THREE.PointsMaterial({ map: glowTex, color: 0xfff0d0, size: 0.016, transparent: true, opacity: 0.55,
+  var moteMat = new THREE.PointsMaterial({ map: glowTex, color: 0xfff0d0, size: 0.012, transparent: true, opacity: 0.15,
     depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
   var motes = new THREE.Points(moteGeo, moteMat); motes.frustumCulled = false; camera.add(motes);
 
@@ -10226,7 +10263,10 @@ var X = (function () {
         moteP[i * 3 + 2] = s[2];
       }
       moteGeo.attributes.position.needsUpdate = true;
-      moteMat.opacity = 0.5 * Math.min(1, flashlight.intensity / FLASH_INTENSITY);
+      var _atmo = (typeof settings !== "undefined" && settings.atmosphere) || "low";
+      moteGeo.setDrawRange(0, _atmo === "off" ? 0 : _atmo === "high" ? 180 : 70);
+      moteMat.opacity = (_atmo === "off" ? 0 : _atmo === "high" ? 0.28 : 0.15) *
+        Math.min(1, flashlight.intensity / FLASH_INTENSITY);
     }
     if (!playing) return;
     // heartbeat when something is close or you are hurt
@@ -11362,7 +11402,7 @@ var W1 = (function () {
     var g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
     dust = new THREE.Points(g, new THREE.PointsMaterial({
-      color: 0xffe9b0, size: 0.035, transparent: true, opacity: 0.35,
+      color: 0xffe9b0, size: 0.024, transparent: true, opacity: 0.12,
       blending: THREE.AdditiveBlending, depthWrite: false
     }));
     dust.frustumCulled = false;
@@ -11441,12 +11481,14 @@ var W1 = (function () {
       /* dust drifts around the player, brighter in the beam */
       if (dust) {
         var q = (typeof GFX !== "undefined") ? GFX.quality() : "high";
-        dust.visible = q !== "low";
+        var atmo = (typeof settings !== "undefined" && settings.atmosphere) || "low";
+        dust.visible = q !== "low" && atmo !== "off";
         if (dust.visible) {
-          dust.material.opacity = flashOn ? 0.4 : 0.14;
+          dust.material.opacity = flashOn ? (atmo === "high" ? 0.3 : 0.16)
+                                          : (atmo === "high" ? 0.1 : 0.05);
           dust.position.set(player.pos.x, 0, player.pos.z);
           dust.rotation.y = now * 0.000012;
-          dust.geometry.setDrawRange(0, q === "high" ? 420 : 220);
+          dust.geometry.setDrawRange(0, atmo === "high" ? 240 : 90);
         }
       }
       /* pad column + extraction charge */
@@ -11550,7 +11592,13 @@ var W2 = (function () {
     deep_survey:   { name: "Deep Survey", pay: 1.15, desc: "Loot +20%, monsters 8% faster.",
                      apply: function (c) { c.valueMult *= 1.2; c.speedMult *= 1.08; } },
     company_insurance:{ name: "Company Insurance", pay: 0.85, desc: "Damage taken −25%, quota −5%. Safer, poorer.",
-                     apply: function (c) { c.damageMult *= 0.75; c.quotaMult *= 0.95; } }
+                     apply: function (c) { c.damageMult *= 0.75; c.quotaMult *= 0.95; } },
+    quiet_shift:  { name: "Quiet Shift", pay: 0.90, desc: "Sound-dampened kit: monsters hear 40% less, senses dulled. Pays less.",
+                     apply: function (c) { c.hearMult *= 0.6; c.senseMult *= 0.9; } },
+    glass_torch:  { name: "Glass Torch", pay: 1.15, desc: "Lamps burn 30% brighter, torch battery drains 80% faster.",
+                     apply: function (c) { c.lampScale = Math.min(1.3, c.lampScale * 1.3); c.batteryDrainMult *= 1.8; } },
+    heavy_pockets:{ name: "Heavy Pockets", pay: 1.20, desc: "Loot worth +25%, stamina drains 40% faster sprinting.",
+                     apply: function (c) { c.valueMult *= 1.25; c.staminaDrainMult *= 1.4; } }
   };
   var GEAR = { sensor: { key: "R" }, decoy: { key: "Z" }, medgel: { key: "J" } };
   var MONSTERS = { foreman: 1, auditor: 1, twin_auditor: 1, hush: 1, moth: 1 };
@@ -12619,7 +12667,7 @@ var W2 = (function () {
       var idx = ((Math.round(bearing / (Math.PI / 4)) % 8) + 8) % 8;
       var band = bestD < 6 ? "CLOSE" : bestD < 14 ? "NEAR" : bestD < 26 ? "FAR" : "DISTANT";
       hud.innerHTML = "◉ MOTION " + arrows[idx] + " <b>" + band + "</b> · " +
-        Math.round(bestD) + "m · cell " + Math.ceil(sensor.charge) + "%";
+        "~" + Math.max(5, Math.round(bestD / 5) * 5) + "m · cell " + Math.ceil(sensor.charge) + "%";
       hud.classList.toggle("close", bestD < 8);
     } else {
       hud.innerHTML = "◉ MOTION — NOTHING MOVING";
@@ -15087,6 +15135,7 @@ var W4 = (function () {
   }
   function changelogHTML() {
     return "<h2>CHANGELOG</h2>" +
+      "<h4>WAVE 6 · BUILD 1.6.0 — CLEAR AIR</h4><p>Dust cut hard (atmosphere setting: Off/Low/High, Low default). Keyboard/mouse polish: optional mouse smoothing, wheel-swap debounce, solo ping, alt-tab pause. Spatial monster audio with headphone/laptop presets, animation and windup readability pass, uniform difficulty scaling for the Auditor/Hush/Moth, three new contracts, weekly Company Directive, HQ trophy shelf.</p>" +
       "<h4>WAVE 4 · BUILD 1.4.0 — SHIP IT LIKE A STUDIO</h4><p>The Derelict, a third " +
       "location (+25% payout). First-shift training. Remappable keys, captions, " +
       "flash reduction, shape-coded danger warnings. Save export/import with backup " +
@@ -16167,6 +16216,355 @@ var W5 = (function () {
     _test: { axis: axis, roman: roman, wheel: WHEEL, userVol: userVol,
              setUserVol: setUserVol, prestigeHTML: prestigeHTML } };
   return window.DeadShiftW5;
+})();
+
+
+
+/* =====================================================================
+   WAVE 6 — CLEAR AIR (protocol 3 unchanged, additive)
+   Playtest feedback: dust was too much; keyboard/mouse is THE input.
+   Dust cut across all three particle systems + Off/Low/High setting
+   (Low default). Mouse smoothing optional (raw default), wheel-swap
+   debounce, solo ping, alt-tab pause. Spatial monster presence audio
+   (pan + occlusion lowpass, headphone/laptop presets). Animation /
+   windup-readability refinement, weekly Company Directive, HQ trophy
+   shelf. No gamepad investment (existing support left harmless).
+   ===================================================================== */
+var DeadShiftW6 = (function () {
+  var VERSION = "WAVE 6 · BUILD 1.6.0 · PROTOCOL 3";
+  function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
+
+  /* ---------- dust control (world motes; beam/player dust read the
+     same setting in their own tick code) ---------- */
+  var DUST = { off: { n: 0, op: 0 }, low: { n: 140, op: 0.10 }, high: { n: 380, op: 0.22 } };
+  function applyDust() {
+    safe(function () {
+      var mode = settings.atmosphere || "low";
+      var q = (typeof GFX !== "undefined" && GFX.quality) ? GFX.quality() : "high";
+      if (typeof dust !== "undefined" && dust) {
+        dust.visible = mode !== "off" && q !== "low";
+        dust.geometry.setDrawRange(0, DUST[mode].n);
+        dust.material.opacity = DUST[mode].op;
+        dust.material.size = mode === "high" ? 0.038 : 0.03;
+      }
+    });
+  }
+
+  /* ---------- settings rows ---------- */
+  function rowHTML(id, label, val) {
+    return '<div class="setting-row" id="' + id + '-row"><label>' + label + '</label>' +
+      '<button type="button" class="setting-toggle" id="' + id + '">' + val + '</button></div>';
+  }
+  function syncW6Settings() {
+    safe(function () {
+      var a = $("set-atmo"); if (a) { a.textContent = (settings.atmosphere || "low").toUpperCase();
+        a.classList.toggle("on", settings.atmosphere !== "off"); }
+      var m = $("set-smooth"); if (m) { m.textContent = settings.mouseSmooth ? "ON" : "OFF";
+        m.classList.toggle("on", !!settings.mouseSmooth); }
+      var p = $("set-audiopreset"); if (p) { p.textContent = (settings.audioPreset || "headphones").toUpperCase();
+        p.classList.toggle("on", settings.audioPreset === "laptop"); }
+    });
+  }
+  safe(function () {
+    var panel = $("pause-settings");
+    if (!panel || $("set-atmo")) return;
+    var wrap = document.createElement("div");
+    wrap.innerHTML = rowHTML("set-atmo", "Atmosphere dust", "LOW") +
+      rowHTML("set-smooth", "Mouse smoothing", "OFF") +
+      rowHTML("set-audiopreset", "Audio preset", "HEADPHONES");
+    while (wrap.firstChild) panel.appendChild(wrap.firstChild);
+    $("set-atmo").addEventListener("click", function () {
+      var order = ["off", "low", "high"];
+      settings.atmosphere = order[(order.indexOf(settings.atmosphere || "low") + 1) % 3];
+      persistSettings(); applyDust(); syncW6Settings();
+      toast("ATMOSPHERE DUST: " + settings.atmosphere.toUpperCase(), 1400);
+    });
+    $("set-smooth").addEventListener("click", function () {
+      settings.mouseSmooth = !settings.mouseSmooth;
+      window.__w6Look.yaw = player.yaw; window.__w6Look.pitch = player.pitch;
+      persistSettings(); syncW6Settings();
+      toast(settings.mouseSmooth ? "MOUSE SMOOTHING ON" : "RAW MOUSE (NO SMOOTHING)", 1400);
+    });
+    $("set-audiopreset").addEventListener("click", function () {
+      settings.audioPreset = settings.audioPreset === "laptop" ? "headphones" : "laptop";
+      persistSettings(); syncW6Settings();
+      toast("AUDIO PRESET: " + settings.audioPreset.toUpperCase(), 1400);
+    });
+    var baseSync6 = syncSettingsUI;
+    syncSettingsUI = function () { baseSync6(); syncW6Settings(); };
+    syncW6Settings();
+  });
+
+  /* ---------- mouse smoothing target + alt-tab pause ---------- */
+  window.__w6Look = { yaw: player.yaw, pitch: player.pitch };
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      keys = {};
+      if (gameState === "playing" && !localPaused && !(mp && mp.chatOpen)) pauseGame();
+    }
+  });
+  window.addEventListener("blur", function () { keys = {}; });
+
+  /* ---------- Company Directive (weekly rotation, host cfg syncs it) ---------- */
+  var DIRECTIVES = [
+    { id: "haul",    name: "Heavy Haul",      desc: "Bank at least 6 items this shift.",        test: function (st) { return bankedCount >= 6; } },
+    { id: "overfill",name: "Overfill",        desc: "Bank 150% of quota.",                     test: function (st) { return bankedMoney >= QUOTA * 1.5; } },
+    { id: "untouched",name: "Untouched",      desc: "Extract at full health.",                 test: function (st) { return health >= 100; } },
+    { id: "early",   name: "Early Clock-Out", desc: "Extract with 90+ seconds to spare.",      test: function (st) { return st.remain >= 90; } },
+    { id: "medic",   name: "Company Medic",   desc: "Revive a teammate (or extract untouched solo).",
+      test: function (st) { return (save.career.revives || 0) > st.revives0 || health >= 100; } },
+    { id: "swift",   name: "Quota Sprint",    desc: "Meet quota before half the clock is gone.",
+      test: function (st) { return st.quotaAt > 0 && st.quotaAt <= SHIFT_LEN / 2; } }
+  ];
+  function directiveFor(date) {
+    var d = date || new Date();
+    var jan1 = new Date(d.getFullYear(), 0, 1);
+    var week = Math.floor(((d - jan1) / 86400000 + jan1.getDay()) / 7);
+    return DIRECTIVES[week % DIRECTIVES.length];
+  }
+  var dirState = { paid: false, revives0: 0, quotaAt: 0, remain: 0, activeId: null };
+  var baseShiftCfg6 = shiftConfigFor;
+  shiftConfigFor = function (day, crewSize) {
+    var cfg = baseShiftCfg6(day, crewSize);
+    var dir = directiveFor();
+    cfg.directive = { id: dir.id, name: dir.name, desc: dir.desc,
+                      bonus: 150 + 25 * (cfg.day || day || 1) };
+    return cfg;
+  };
+  function currentDirective() {
+    var d = shiftCfg && shiftCfg.directive;
+    if (d && d.id) {
+      for (var i = 0; i < DIRECTIVES.length; i++)
+        if (DIRECTIVES[i].id === d.id) return { def: DIRECTIVES[i], bonus: d.bonus || 175 };
+    }
+    var def = directiveFor();
+    return { def: def, bonus: 150 + 25 * (save.day || 1) };
+  }
+
+  /* ---------- HQ: directive card + trophy shelf ---------- */
+  function trophyHTML() {
+    var seals = save.seals || [false, false, false];
+    var notes = (save.notes || []).length + (save.stationNotes || []).length +
+                (save.derelictNotes || []).length;
+    var prest = save.prestige || { station: 0, derelict: 0, badge: "" };
+    var items = [
+      ["◆", "Seal Stones", seals.filter(Boolean).length + " / 3"],
+      ["✚", "Field notes", notes + " / 20"],
+      ["★", "Career level", window.DeadShiftW2 ? window.DeadShiftW2.level() : 1],
+      ["⬢", "Extractions", (save.career && save.career.extractions) || 0],
+      ["◆", "Station prestige", prest.station || 0],
+      ["◆", "Derelict prestige", prest.derelict || 0]
+    ];
+    if (save.ended) items.push(["☠", "The Heart", "STILLED"]);
+    if (prest.badge) items.push(["◆", "Badge", esc(prest.badge)]);
+    return '<div class="hq-section">— TROPHY SHELF —</div><div style="display:flex;flex-wrap:wrap;gap:8px">' +
+      items.map(function (it) {
+        return '<div style="border:1px solid #4a3a20;border-radius:8px;padding:8px 12px;min-width:110px">' +
+          '<div style="font-size:18px;color:#ffb52e">' + it[0] + ' <b>' + it[2] + '</b></div>' +
+          '<div style="font-size:11px;letter-spacing:.12em;opacity:.75">' + it[1].toUpperCase() + '</div></div>';
+      }).join("") + '</div>';
+  }
+  var baseRenderHQ6 = renderHQ;
+  renderHQ = function () {
+    baseRenderHQ6();
+    safe(function () {
+      var anchor = $("reset-save-btn");
+      if (!anchor || !anchor.parentNode) return;
+      var host = $("w6-hq");
+      if (!host) {
+        host = document.createElement("div"); host.id = "w6-hq";
+        anchor.parentNode.insertBefore(host, anchor);
+      }
+      var cur = currentDirective();
+      host.innerHTML =
+        '<div class="hq-section">— COMPANY DIRECTIVE · THIS WEEK —</div>' +
+        '<div style="border:1px solid #7a5a1e;border-radius:8px;padding:10px 14px">' +
+        '<b style="color:#ffb52e">' + esc(cur.def.name.toUpperCase()) + '</b> — ' +
+        esc(cur.def.desc) + ' <span style="opacity:.8">Bonus <b>$' + cur.bonus +
+        '</b> on extraction.</span></div>' + trophyHTML();
+    });
+  };
+
+  /* ---------- spatial monster presence audio ----------
+     Quiet directional cues: pan by bearing, lowpass when a wall is
+     between you and it. Laptop preset: narrower pan, brighter, less sub. */
+  function spatialCue(kind, x, z, dist) {
+    if (!audioCtx || muted || dist > 26) return;
+    var laptop = settings.audioPreset === "laptop";
+    var bearing = Math.atan2(x - player.pos.x, z - player.pos.z) - player.yaw;
+    var pan = Math.max(-1, Math.min(1, -Math.sin(bearing))) * (laptop ? 0.55 : 0.9);
+    var occluded = !hasLOS(player.pos.x, player.pos.z, x, z);
+    var vol = Math.max(0, 1 - dist / 26);
+    vol = vol * vol * (laptop ? 0.10 : 0.13);
+    if (vol <= 0.004) return;
+    var t = audioCtx.currentTime;
+    var filter = audioCtx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = occluded ? (laptop ? 900 : 520) : (laptop ? 5200 : 6800);
+    var g = audioCtx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    var out = g;
+    if (audioCtx.createStereoPanner) {
+      var p = audioCtx.createStereoPanner(); p.pan.value = pan;
+      g.connect(p); out = p;
+    }
+    filter.connect(g); out.connect(masterGain);
+    function tone(freq, type, dur, slide) {
+      var o = audioCtx.createOscillator(); o.type = type;
+      o.frequency.setValueAtTime(freq, t);
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(24, slide), t + dur);
+      o.connect(filter); o.start(t); o.stop(t + dur + 0.02);
+    }
+    function noise(dur, freq, type) {
+      ensureNoiseBuffer();
+      var src = audioCtx.createBufferSource(); src.buffer = noiseBuffer; src.loop = true;
+      var f2 = audioCtx.createBiquadFilter(); f2.type = type || "bandpass"; f2.frequency.value = freq;
+      src.connect(f2); f2.connect(filter); src.start(t); src.stop(t + dur + 0.02);
+    }
+    if (kind === "foreman") { tone(laptop ? 96 : 68, "sawtooth", 0.45, 50); noise(0.3, 300, "lowpass"); }
+    else if (kind === "auditor" || kind === "twin") { noise(0.4, 2800); tone(1150, "sine", 0.4, 760); }
+    else if (kind === "hush") { noise(0.07, 3200); setTimeout(function () { safe(function () { noise(0.05, 2600); }); }, 130); }
+    else if (kind === "moth") { noise(0.35, 420, "lowpass"); }
+    else if (kind === "surgeon") { tone(880, "sine", 0.12); }
+    else if (kind === "static") { noise(0.45, 5200, "highpass"); }
+  }
+  var cueAt = {};
+  function spatialTick(now) {
+    if (gameState !== "playing" || !audioCtx || muted) return;
+    var pts = [{ kind: "foreman", x: monster.pos.x, z: monster.pos.z, on: missionElapsed() > 10 }];
+    if (auditor.active) pts.push({ kind: "auditor", x: auditor.pos.x, z: auditor.pos.z, on: true });
+    safe(function () {
+      var w2 = window.DeadShiftW2;
+      if (w2 && w2.twin && w2.twin.active) pts.push({ kind: "twin", x: w2.twin.pos.x, z: w2.twin.pos.z, on: true });
+      if (typeof X !== "undefined" && X.beasts) X.beasts.forEach(function (b) {
+        if (b.active) pts.push({ kind: b.kind, x: b.pos.x, z: b.pos.z, on: true });
+      });
+      var w3 = window.DeadShiftW3;
+      if (w3) [["surgeon", w3.surgeon], ["static", w3.static]].forEach(function (pair) {
+        if (pair[1] && pair[1].active) pts.push({ kind: pair[0], x: pair[1].pos.x, z: pair[1].pos.z, on: true });
+      });
+    });
+    pts.forEach(function (p) {
+      if (!p.on) return;
+      var d = Math.hypot(p.x - player.pos.x, p.z - player.pos.z);
+      if (d > 26) return;
+      var interval = 900 + d * 90;   // closer = more frequent
+      if (now - (cueAt[p.kind] || 0) < interval) return;
+      cueAt[p.kind] = now;
+      spatialCue(p.kind, p.x, p.z, d);
+    });
+  }
+
+  /* ---------- animation / readability refinement ---------- */
+  var lastYaw = player.yaw, lookVel = 0;
+  function animTick(now, dt) {
+    /* windup readability: lean + eye flare already exist; add a clear
+       silhouette cue — body pitches back during windup, snaps on strike */
+    safe(function () {
+      if (monster.group) {
+        var target = monster.windup > 0 ? -0.10 : monster.strikeAnim > 0 ? 0.14 : 0;
+        monster.group.rotation.x += (target - monster.group.rotation.x) * Math.min(1, dt * 10);
+      }
+      if (auditor.active && auditor.group) {
+        var at = auditor.windup > 0 ? -0.08 : 0;
+        auditor.group.rotation.x += (at - auditor.group.rotation.x) * Math.min(1, dt * 10);
+      }
+      var w3 = window.DeadShiftW3;
+      if (w3) [w3.surgeon, w3.static].forEach(function (b) {
+        if (b && b.active && b.group) {
+          var bt = b.windup > 0 ? -0.12 : 0;
+          b.group.rotation.x += (bt - b.group.rotation.x) * Math.min(1, dt * 10);
+        }
+      });
+    });
+    /* teammate carry pose: right arm up holding loot, left arm counter-swing;
+       downed crawl arms paddle faster when actually moving */
+    safe(function () {
+      if (typeof mp !== "undefined" && mp.crew) mp.crew.forEach(function (e) {
+        if (e.isLocal || !e.model) return;
+        var m = e.model;
+        if (e.downed && !e.dead && e.speedShown > 0.2) {
+          m.armL.rotation.x = Math.sin(now * 0.012) * 0.85;
+          m.armR.rotation.x = -Math.sin(now * 0.012) * 0.85;
+        } else if (!e.downed && !e.dead && e.carryingId !== null && e.carryingId !== undefined) {
+          m.armR.rotation.x += (-1.15 - m.armR.rotation.x) * Math.min(1, dt * 8);
+          m.armR.rotation.z = -0.25;
+        } else if (m.armR) m.armR.rotation.z = 0;
+      });
+    });
+    /* first-person tool lag: torch trails look velocity, settles smooth */
+    safe(function () {
+      var dy = player.yaw - lastYaw; lastYaw = player.yaw;
+      lookVel += (dy - lookVel) * 0.4;
+      if (!reduceMotion && typeof flashlight !== "undefined" && flashlight) {
+        flashlight.position.x += Math.max(-0.09, Math.min(0.09, lookVel * 1.4));
+      }
+    });
+  }
+
+  /* ---------- main W6 tick ---------- */
+  var lastT = performance.now(), wasPlaying = false, wasWon = false;
+  setInterval(function () {
+    safe(function () {
+      var now = performance.now();
+      var dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+      applyDust();
+      /* mouse smoothing lerp */
+      if (settings.mouseSmooth && gameState === "playing" && !localPaused) {
+        var k = 1 - Math.pow(0.0001, dt);   // frame-rate independent, snappy
+        var dyaw = window.__w6Look.yaw - player.yaw;
+        dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+        player.yaw += dyaw * Math.min(1, k * 1.6);
+        player.pitch += (window.__w6Look.pitch - player.pitch) * Math.min(1, k * 1.6);
+        player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
+      } else {
+        window.__w6Look.yaw = player.yaw; window.__w6Look.pitch = player.pitch;
+      }
+      /* directive tracking */
+      var playing = gameState === "playing";
+      if (playing && !wasPlaying) {
+        dirState = { paid: false, revives0: (save.career && save.career.revives) || 0,
+                     quotaAt: 0, remain: 0, activeId: currentDirective().def.id };
+        var cur = currentDirective();
+        setTimeout(function () {
+          if (gameState === "playing")
+            toast("COMPANY DIRECTIVE: " + cur.def.name.toUpperCase() + " — " +
+                  cur.def.desc + " (+" + "$" + cur.bonus + ")", 5200);
+        }, 2600);
+      }
+      if (playing) {
+        if (!dirState.quotaAt && bankedMoney >= QUOTA) dirState.quotaAt = missionElapsed();
+        dirState.remain = Math.max(0, SHIFT_LEN - missionElapsed());
+        spatialTick(now);
+        animTick(now, dt);
+      }
+      if (gameState === "won" && !wasWon && !dirState.paid) {
+        var c2 = currentDirective();
+        if (c2.def.test(dirState)) {
+          dirState.paid = true;
+          save.bank = Math.min(9999999, (save.bank || 0) + c2.bonus);
+          persistSave();
+          toast("DIRECTIVE COMPLETE: " + c2.def.name.toUpperCase() + " +$" + c2.bonus, 5200);
+          sfx("bank");
+        }
+      }
+      wasPlaying = playing;
+      wasWon = gameState === "won";
+    });
+  }, 50);
+
+  safe(function () {
+    var v = $("version-tag");
+    if (v) v.textContent = VERSION;
+    applyDust();
+  });
+  window.DeadShiftW6 = { version: VERSION, applyDust: applyDust,
+    directiveFor: directiveFor, currentDirective: currentDirective,
+    _test: { DUST: DUST, spatialCue: spatialCue } };
+  return window.DeadShiftW6;
 })();
 
 
