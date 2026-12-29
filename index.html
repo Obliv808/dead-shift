@@ -479,7 +479,7 @@
   #stamina-bar { background:linear-gradient(90deg,#9a6208,#ffc65a); box-shadow:0 0 8px rgba(255,181,46,.45); }
   #battery-bar { background:linear-gradient(90deg,#1d6b8a,#7ddcff); box-shadow:0 0 8px rgba(87,200,242,.5); }
   #vignette { background:radial-gradient(ellipse at center, transparent 68%, rgba(0,0,0,.3) 100%); }
-  .gfx-btn { position:absolute; right:14px; top:14px; pointer-events:auto; min-height:36px; padding:6px 14px; cursor:pointer;
+  .gfx-btn { position:absolute; right:14px; top:14px; pointer-events:auto; min-height:44px; padding:6px 14px; cursor:pointer;
     background:rgba(8,7,5,.75); color:#e8e0d0; border:1px solid rgba(255,181,46,.55);
     font-family:ui-monospace, Consolas, monospace; font-size:11px; letter-spacing:.16em; }
   .overlay { background:radial-gradient(ellipse at center, rgba(5,4,3,.74) 0%, rgba(5,4,3,.5) 55%, rgba(3,3,4,.9) 100%); }
@@ -624,7 +624,7 @@
 <!-- HUD -->
 <div id="hud">
   <div id="hud-location" class="hud-plate"><b>DEAD SHIFT</b><br><span id="hud-day">THE QUARRY · DAY 1</span></div>
-  <div id="danger" class="hud-plate"></div>
+  <div id="danger" class="hud-plate" role="status" aria-live="polite"></div>
   <div id="hud-timer-wrap" class="hud-plate">
     <div class="label" id="timer-label">SHIFT TIME</div>
     <div id="hud-timer">6:00</div>
@@ -643,7 +643,7 @@
   <div id="extract-wrap"><span id="extract-label">EXTRACTING…</span>
     <div id="extract-track"><div id="extract-bar"></div></div>
   </div>
-  <div id="toast"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
   <div id="tip-toast" class="tip-toast"></div>
   <div id="hud-bottom-left">
     <div class="meter" id="health-wrap"><div class="label"><span>HEALTH</span><span id="health-num">100</span></div>
@@ -711,7 +711,7 @@
       Loot does <b>not</b> glow — if your beam is not on it, you will walk past it. Batteries are blue when lit. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
-    <div class="version-tag" id="version-tag">WAVE 12 · BUILD 1.12.0 · PROTOCOL 3</div>
+    <div class="version-tag" id="version-tag">WAVE 12 · BUILD 1.12.1 · PROTOCOL 3</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -850,23 +850,23 @@
     <div class="settings-panel" id="pause-settings">
       <div class="sp-title">— SETTINGS —</div>
       <div class="setting-row">
-        <label>Look sensitivity</label>
-        <input type="range" id="set-sens" min="40" max="200" value="100" />
+        <label for="set-sens">Look sensitivity</label>
+        <input type="range" id="set-sens" aria-label="Look sensitivity" min="40" max="200" value="100" />
         <span class="val" id="set-sens-val">1.0×</span>
       </div>
       <div class="setting-row">
-        <label>Field of view</label>
-        <input type="range" id="set-fov" min="60" max="100" value="74" />
+        <label for="set-fov">Field of view</label>
+        <input type="range" id="set-fov" aria-label="Field of view" min="60" max="100" value="74" />
         <span class="val" id="set-fov-val">74°</span>
       </div>
       <div class="setting-row">
-        <label>Master volume</label>
-        <input type="range" id="set-vol" min="0" max="100" value="90" />
+        <label for="set-vol">Master volume</label>
+        <input type="range" id="set-vol" aria-label="Master volume" min="0" max="100" value="90" />
         <span class="val" id="set-vol-val">90%</span>
       </div>
       <div class="setting-row">
-        <label>Music volume</label>
-        <input type="range" id="set-music" min="0" max="100" value="100" />
+        <label for="set-music">Music volume</label>
+        <input type="range" id="set-music" aria-label="Music volume" min="0" max="100" value="100" />
         <span class="val" id="set-music-val">100%</span>
       </div>
       <div class="setting-row">
@@ -879,7 +879,7 @@
       </div>
     </div>
     <button id="restart-btn-pause" class="ghost-btn show" type="button">RESTART SHIFT</button>
-    <button id="abandon-btn" class="ghost-btn show" type="button">ABANDON SHIFT — BACK TO HQ</button>
+    <button id="abandon-btn" class="ghost-btn show" type="button">ABANDON SHIFT — BACK TO SHIP</button>
   </div>
 </div>
 
@@ -1449,6 +1449,16 @@ function sanitizeSave(raw) {
         w12out.cosmetics.title = w12raw.cosmetics.title.slice(0, 32);
     }
     if (w12raw.armed === "daily" || w12raw.armed === "weekly") w12out.armed = w12raw.armed;
+    else if (w12raw.armed && typeof w12raw.armed === "object" &&
+             (w12raw.armed.kind === "daily" || w12raw.armed.kind === "weekly") &&
+             typeof w12raw.armed.key === "string" && w12raw.armed.key.length <= 16) {
+      w12out.armed = { kind: w12raw.armed.kind, key: w12raw.armed.key.slice(0, 16),
+        prevMap: ["quarry","station","derelict","glass"].indexOf(w12raw.armed.prevMap) >= 0
+          ? w12raw.armed.prevMap : "quarry",
+        prevContracts: Array.isArray(w12raw.armed.prevContracts)
+          ? w12raw.armed.prevContracts.filter(function (c) { return typeof c === "string"; }).slice(0, 3)
+          : [] };
+    }
     s.w12 = w12out;
   }
   if (raw.career && typeof raw.career === "object") {
@@ -1466,10 +1476,32 @@ function sanitizeSave(raw) {
 var save = defaultSave();
 try {
   var storedSave = window.localStorage.getItem(SAVE_KEY);
-  if (storedSave) save = sanitizeSave(JSON.parse(storedSave));
-} catch (e) { save = defaultSave(); }   // corrupted/blocked storage: start fresh, never crash
+  if (storedSave) {
+    var parsedSave = JSON.parse(storedSave);
+    if (!parsedSave || typeof parsedSave !== "object" || Array.isArray(parsedSave))
+      throw new Error("save is not an object");
+    save = sanitizeSave(parsedSave);
+  }
+} catch (e) {
+  /* QA 1.12.1: quarantine the corrupted bytes before anything can
+     overwrite SAVE_KEY, so the save is recoverable by hand. */
+  try {
+    var corruptRaw = window.localStorage.getItem(SAVE_KEY);
+    if (corruptRaw) window.localStorage.setItem("deadShiftSaveCorruptV1", corruptRaw);
+  } catch (e2) {}
+  save = defaultSave();
+}
+var __dsPersistToastShown = false;
+function dsPersistFailed() {
+  if (__dsPersistToastShown) return;
+  __dsPersistToastShown = true;
+  try { toast("⚠ SAVE STORAGE UNAVAILABLE — PROGRESS WILL NOT PERSIST THIS SESSION", 6000); }
+  catch (e) {}
+}
+window.__dsPersistFailed = dsPersistFailed;
 function persistSave() {
-  try { window.localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* private mode etc. */ }
+  try { window.localStorage.setItem(SAVE_KEY, JSON.stringify(save)); }
+  catch (e) { dsPersistFailed(); }
 }
 
 /* ---------------- Player settings (persisted) ---------------- */
@@ -1487,26 +1519,33 @@ var settings = {
   brightness: 1.0, // Wave 8.2 Pitch: 1.0 = pitch-black default; slider is accessibility escape
   seenTips: []     // onboarding tips shown (NOT field notes; those live in save.notes)
 };
+/* Single clamp path for stored AND imported settings (QA 1.12.1):
+   import can never smuggle out-of-range values past loadSettings. */
+function sanitizeSettingsInto(o) {
+  if (!o || typeof o !== "object" || Array.isArray(o)) return;
+  function num(v) { return typeof v === "number" && isFinite(v); }
+  if (num(o.sens)) settings.sens = Math.max(0.4, Math.min(2.0, o.sens));
+  if (num(o.fov)) settings.fov = Math.max(60, Math.min(100, o.fov | 0));
+  if (num(o.volume)) settings.volume = Math.max(0, Math.min(1, o.volume));
+  if (num(o.musicVol)) settings.musicVol = Math.max(0, Math.min(1, o.musicVol));
+  if (typeof o.reduceMotion === "boolean") settings.reduceMotion = o.reduceMotion;
+  if (typeof o.showPerf === "boolean") settings.showPerf = o.showPerf;
+  if (o.atmosphere === "off" || o.atmosphere === "low" || o.atmosphere === "high") settings.atmosphere = o.atmosphere;
+  if (typeof o.mouseSmooth === "boolean") settings.mouseSmooth = o.mouseSmooth;
+  if (o.audioPreset === "headphones" || o.audioPreset === "laptop") settings.audioPreset = o.audioPreset;
+  if (num(o.brightness)) settings.brightness = Math.max(0.7, Math.min(2.2, o.brightness));
+  if (Array.isArray(o.seenTips)) settings.seenTips = o.seenTips.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 8 && a.indexOf(n) === i; });
+}
 function loadSettings() {
   try {
     var raw = window.localStorage.getItem(SETTINGS_KEY);
     if (!raw) return;
-    var o = JSON.parse(raw);
-    if (typeof o.sens === "number") settings.sens = Math.max(0.4, Math.min(2.0, o.sens));
-    if (typeof o.fov === "number") settings.fov = Math.max(60, Math.min(100, o.fov | 0));
-    if (typeof o.volume === "number") settings.volume = Math.max(0, Math.min(1, o.volume));
-    if (typeof o.musicVol === "number") settings.musicVol = Math.max(0, Math.min(1, o.musicVol));
-    if (typeof o.reduceMotion === "boolean") settings.reduceMotion = o.reduceMotion;
-    if (typeof o.showPerf === "boolean") settings.showPerf = o.showPerf;
-    if (o.atmosphere === "off" || o.atmosphere === "low" || o.atmosphere === "high") settings.atmosphere = o.atmosphere;
-    if (typeof o.mouseSmooth === "boolean") settings.mouseSmooth = o.mouseSmooth;
-    if (o.audioPreset === "headphones" || o.audioPreset === "laptop") settings.audioPreset = o.audioPreset;
-    if (typeof o.brightness === "number") settings.brightness = Math.max(0.7, Math.min(2.2, o.brightness));
-    if (Array.isArray(o.seenTips)) settings.seenTips = o.seenTips.filter(function (n, i, a) { return n === (n | 0) && n >= 0 && n < 8 && a.indexOf(n) === i; });
+    sanitizeSettingsInto(JSON.parse(raw));
   } catch (e) {}
 }
 function persistSettings() {
-  try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
+  try { window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
+  catch (e) { dsPersistFailed(); }
 }
 loadSettings();
 var flashReduceOn = false;
@@ -2895,6 +2934,7 @@ function scatterLoot() {
   var mult = shiftCfg.valueMult;
   lootItems.forEach(function (item) {
     item.value = Math.max(5, Math.round(item.baseValue * mult / 5) * 5);
+    item._cracked = false;   // fragile-cargo crack never survives a reset
   });
   var outside = lootItems.slice(0, LOOT_LOADOUT_OUTSIDE.length);
   var deep = lootItems.slice(LOOT_LOADOUT_OUTSIDE.length,
@@ -3118,6 +3158,7 @@ function blip(freq, dur, type, gain, slideTo) {
   g.gain.setValueAtTime(gain || 0.12, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   osc.connect(g); g.connect(masterGain);
+  osc.onended = function () { try { osc.disconnect(); g.disconnect(); } catch (e) {} };
   osc.start(t); osc.stop(t + dur + 0.02);
 }
 var noiseBuffer = null;
@@ -3138,6 +3179,9 @@ function noiseBurst(dur, filterFreq, gain, type) {
   g.gain.setValueAtTime(gain, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(filter); filter.connect(g); g.connect(masterGain);
+  src.onended = function () {
+    try { src.disconnect(); filter.disconnect(); g.disconnect(); } catch (e) {}
+  };
   src.start(t); src.stop(t + dur + 0.02);
 }
 function sfx(name) {
@@ -3312,14 +3356,18 @@ function musicTone(freq, time, dur, type, gain, dest, filterFreq, slideTo, attac
   g.gain.exponentialRampToValueAtTime(gain, time + atk);
   g.gain.setValueAtTime(gain, Math.max(time + atk, time + dur - Math.min(0.25, dur * 0.4)));
   g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+  var filter = null;
   if (filterFreq) {
-    var filter = audioCtx.createBiquadFilter();
+    filter = audioCtx.createBiquadFilter();
     filter.type = "lowpass"; filter.frequency.value = filterFreq;
     osc.connect(filter); filter.connect(g);
   } else {
     osc.connect(g);
   }
   g.connect(dest);
+  osc.onended = function () {
+    try { osc.disconnect(); g.disconnect(); if (filter) filter.disconnect(); } catch (e) {}
+  };
   osc.start(time); osc.stop(time + dur + 0.05);
 }
 function musicNoise(time, dur, gain, dest, filterType, filterFreq, q) {
@@ -3334,9 +3382,13 @@ function musicNoise(time, dur, gain, dest, filterType, filterFreq, q) {
   g.gain.setValueAtTime(gain, time);
   g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
   src.connect(filter); filter.connect(g); g.connect(dest);
+  src.onended = function () {
+    try { src.disconnect(); filter.disconnect(); g.disconnect(); } catch (e) {}
+  };
   src.start(time); src.stop(time + dur + 0.05);
 }
-function scheduleMusicStep(step, time) {
+function scheduleMusicStep(step, time, levels) {
+  levels = levels || desiredMusicLevels();
   var bar = Math.floor(step / 16);
   var s16 = step % 16;
   var chord = MUSIC_CHORDS[bar % 4];
@@ -3345,7 +3397,7 @@ function scheduleMusicStep(step, time) {
       chase = music.layers.chase, alarm = music.layers.alarm;
 
   /* --- explore: drone + pad once per bar, sparse distant clanks --- */
-  if (s16 === 0) {
+  if (levels.explore > 0.01 && s16 === 0) {
     musicTone(chord.root, time, barDur + 0.4, "sine", 0.055, explore, 240, null, 0.7);
     musicTone(chord.root * 1.5, time, barDur + 0.4, "triangle", 0.02, explore, 320, null, 0.9);
     chord.pad.forEach(function (f) {
@@ -3355,55 +3407,59 @@ function scheduleMusicStep(step, time) {
   }
   // deterministic pseudo-random clanks, a couple per bar at most
   var clankSeed = (bar * 7 + s16 * 13) % 29;
-  if ((s16 === 6 && bar % 2 === 0) || (s16 === 11 && bar % 2 === 1) || clankSeed === 0) {
+  if (levels.explore > 0.01 &&
+      ((s16 === 6 && bar % 2 === 0) || (s16 === 11 && bar % 2 === 1) || clankSeed === 0)) {
     var base = 620 + ((bar * 137) % 5) * 90;
     [1, 1.51, 2.09, 2.94].forEach(function (mult, i) {
       musicTone(base * mult, time, 0.7 - i * 0.12, "sine", 0.011 / (i + 1), explore, 3400);
     });
     musicNoise(time, 0.08, 0.006, explore, "bandpass", 2100, 2.5);
   }
-  if (s16 === 14 && bar % 4 === 3) {   // a low swell leading back to Dm
+  if (levels.explore > 0.01 && s16 === 14 && bar % 4 === 3) {   // a low swell leading back to Dm
     musicTone(36.71, time, MUSIC_STEP_DUR * 2.4, "sine", 0.05, explore, 180, 73.42, 0.12);
   }
 
   /* --- tension: pulsing 8th-note bass + ticking 16ths --- */
-  if (s16 % 2 === 0) {
+  if (levels.tension > 0.01 && s16 % 2 === 0) {
     var pulseFreq = chord.root * ((s16 === 6 || s16 === 14) ? 2 : 1);
     musicTone(pulseFreq, time, MUSIC_STEP_DUR * 1.7, "sawtooth", 0.034, tension, 330);
     musicTone(pulseFreq / 2, time, MUSIC_STEP_DUR * 1.7, "sine", 0.028, tension, 200);
   }
-  musicNoise(time, 0.03, s16 % 4 === 2 ? 0.011 : 0.005, tension, "highpass", 5200);
-  if (s16 === 0 || s16 === 10) {       // uneasy minor-second shimmer
+  if (levels.tension > 0.01)
+    musicNoise(time, 0.03, s16 % 4 === 2 ? 0.011 : 0.005, tension, "highpass", 5200);
+  if (levels.tension > 0.01 && (s16 === 0 || s16 === 10)) {       // uneasy minor-second shimmer
     musicTone(chord.pad[1] * 2, time, MUSIC_STEP_DUR * 3, "sine", 0.007, tension, 2400, null, 0.05);
     musicTone(chord.pad[1] * 2 * 1.059, time, MUSIC_STEP_DUR * 3, "sine", 0.006, tension, 2400, null, 0.05);
   }
 
   /* --- chase: kick / clank / hats, driving 16th bass, dissonant stabs --- */
-  if (s16 % 4 === 0) musicTone(118, time, 0.24, "sine", 0.15, chase, null, 44);
-  if (s16 === 4 || s16 === 12) {
+  if (levels.chase > 0.01 && s16 % 4 === 0) musicTone(118, time, 0.24, "sine", 0.15, chase, null, 44);
+  if (levels.chase > 0.01 && (s16 === 4 || s16 === 12)) {
     musicNoise(time, 0.16, 0.045, chase, "bandpass", 1700, 1.1);
     musicTone(392, time, 0.12, "square", 0.012, chase, 1600, 330);
   }
-  musicNoise(time, 0.035, s16 % 2 === 0 ? 0.016 : 0.009, chase, "highpass", 7200);
-  var bassPattern = [1, 1, 2, 1, 1, 1, 1.498, 1, 1, 1, 2, 1, 1.189, 1, 1.498, 2];
-  musicTone(chord.root * bassPattern[s16], time, MUSIC_STEP_DUR * 0.92,
-            "sawtooth", 0.04, chase, 520);
-  if (s16 === 0 || s16 === 6 || s16 === 11) {
+  if (levels.chase > 0.01) {
+    musicNoise(time, 0.035, s16 % 2 === 0 ? 0.016 : 0.009, chase, "highpass", 7200);
+    var bassPattern = [1, 1, 2, 1, 1, 1, 1.498, 1, 1, 1, 2, 1, 1.189, 1, 1.498, 2];
+    musicTone(chord.root * bassPattern[s16], time, MUSIC_STEP_DUR * 0.92,
+              "sawtooth", 0.04, chase, 520);
+  }
+  if (levels.chase > 0.01 && (s16 === 0 || s16 === 6 || s16 === 11)) {
     // cluster stab: root + flat-9 + fifth, detuned saws through a lowpass
     [chord.pad[0] * 2, chord.pad[0] * 2 * 1.059, chord.pad[0] * 3].forEach(function (f) {
       musicTone(f, time, 0.22, "sawtooth", 0.016, chase, 1900);
       musicTone(f * 1.004, time, 0.22, "sawtooth", 0.01, chase, 1900);
     });
   }
-  if (s16 === 14) musicTone(chord.root * 4, time, MUSIC_STEP_DUR * 1.8, "sawtooth", 0.014, chase, 1400, chord.root * 3);
+  if (levels.chase > 0.01 && s16 === 14) musicTone(chord.root * 4, time, MUSIC_STEP_DUR * 1.8, "sawtooth", 0.014, chase, 1400, chord.root * 3);
 
   /* --- alarm: quiet two-tone siren, one swell per half bar --- */
-  if (s16 === 0 || s16 === 8) {
+  if (levels.alarm > 0.01 && (s16 === 0 || s16 === 8)) {
     var hi = s16 === 0;
     musicTone(hi ? 622 : 466, time, MUSIC_STEP_DUR * 7.5, "sine", 0.013, alarm, 1500, hi ? 587 : 440, 0.18);
     musicTone((hi ? 622 : 466) * 2, time, MUSIC_STEP_DUR * 7.5, "triangle", 0.004, alarm, 2200, null, 0.18);
   }
-  if (s16 % 4 === 2) musicNoise(time, 0.05, 0.008, alarm, "bandpass", 2600, 3);
+  if (levels.alarm > 0.01 && s16 % 4 === 2) musicNoise(time, 0.05, 0.008, alarm, "bandpass", 2600, 3);
 }
 function scheduleMusic() {
   if (!music.started || !audioCtx) return;
@@ -3411,8 +3467,12 @@ function scheduleMusic() {
   if (music.nextTime < audioCtx.currentTime - 0.25) {
     music.nextTime = audioCtx.currentTime + 0.06;
   }
+  /* QA 1.12.1: muted / music-off / not-playing (overall 0) advances
+     the pattern clock without creating a single node. */
+  var levels = desiredMusicLevels();
+  var silent = muted || !musicEnabled || !(levels.overall > 0.001);
   while (music.nextTime < audioCtx.currentTime + 0.16) {
-    scheduleMusicStep(music.step, music.nextTime);
+    if (!silent) scheduleMusicStep(music.step, music.nextTime, levels);
     music.step++;
     music.nextTime += MUSIC_STEP_DUR;
   }
@@ -3461,10 +3521,21 @@ var isTouch = window.matchMedia
   : ("ontouchstart" in window);
 var systemReduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 var reduceMotion = systemReduceMotion || settings.reduceMotion;
+/* Shared gate (QA 1.12.1): settings toggle OR OS preference. Every
+   layer should ask motionReduced() instead of reading settings only. */
+function motionReduced() {
+  return !!(systemReduceMotion || settings.reduceMotion || reduceMotion);
+}
+window.motionReduced = motionReduced;
+function syncReduceMotionClass() {
+  if (document.body) document.body.classList.toggle("ds-reduce-motion", motionReduced());
+}
 // keep in sync when player toggles the setting
 Object.defineProperty(window, "__dsReduceMotionSync", { value: function () {
   reduceMotion = systemReduceMotion || settings.reduceMotion;
+  syncReduceMotionClass();
 }, writable: false });
+syncReduceMotionClass();
 
 /* ---------------- HUD helpers ---------------- */
 var el = {};
@@ -4016,6 +4087,8 @@ function finishShift(won, titleHtml, reason) {
   if (payoutApplied) return;   // a shift pays (or doesn't) exactly once
   if (mpActive()) { finishShiftMP(won, titleHtml, reason); return; }
   payoutApplied = true;
+  window.__dsLastPaid = !!won;   // solo: win = paid (directive/career gate)
+  window.__dsLastPayoutCrewN = 1;
   elapsedBeforePause = missionElapsed(); startTime = performance.now();   // freeze the clock before leaving "playing"
   gameState = won ? "won" : "failed";
   updateMusicState(true);
@@ -4087,6 +4160,9 @@ function resetGame(opts) {
   opts = opts || {};
   // opts.cfg: host's shift config in co-op; solo derives from the save
   shiftCfg = opts.cfg || shiftConfigFor(save.day, 1);
+  /* final hear/sense clamp after ALL layers (contracts/prestige/glass) */
+  shiftCfg.hearMult = Math.max(0.3, Math.min(2.0, shiftCfg.hearMult || 1));
+  shiftCfg.senseMult = Math.max(0.3, Math.min(1.65, shiftCfg.senseMult || 1));
   dayCfg = shiftCfg;
   QUOTA = shiftCfg.quota; SHIFT_LEN = shiftCfg.shiftLen;
   payoutApplied = false;
@@ -4308,7 +4384,7 @@ function pauseGame() {
   refreshHUD();
   updateMusicState(true);
   document.getElementById("restart-btn-pause").style.display = "";
-  document.getElementById("abandon-btn").textContent = "ABANDON SHIFT — BACK TO HQ";
+  document.getElementById("abandon-btn").textContent = "ABANDON SHIFT — BACK TO SHIP";
   document.getElementById("pause-overlay").classList.remove("hidden");
   syncSettingsUI();
 }
@@ -4369,7 +4445,12 @@ function showLockPrompt(fromPause, msg) {
 /* Enter play (or resume) with drag-to-look from wherever we are. */
 function startDragPlay(fromPause, announce) {
   hideLockPrompt();
-  if (gameState === "ship") { lookMode = "drag"; return; }   // Wave 7 hub
+  if (gameState === "ship" &&
+      window.DeadShiftW7 && DeadShiftW7._test && DeadShiftW7._test.ship.active) {
+    lookMode = "drag"; return;   // Wave 7 hub, still aboard
+  }
+  /* gameState "ship" but ship inactive = landed and stranded: fall
+     through to beginPlay("drag") below instead of returning to nothing */
   if (gameState === "playing" && !localPaused) {
     lookMode = "drag";   // already in the shift (e.g. chat relock failed)
   } else if (mpActive() && localPaused) {
@@ -4593,6 +4674,11 @@ document.getElementById("reset-save-btn").addEventListener("click", function () 
     this.classList.add("confirm");
     return;
   }
+  /* QA 1.12.1: reset is recoverable — stash the old save in the
+     backup slot first, and clear the legacy UV side key so reset
+     really removes UV ownership (sole source: save.upgrades.uv). */
+  try { window.localStorage.setItem("deadShiftSaveBackupV1", JSON.stringify(save)); } catch (e) {}
+  try { window.localStorage.removeItem("deadShiftW11V1"); } catch (e) {}
   save = defaultSave();
   persistSave();
   applyUpgrades();
@@ -5742,7 +5828,7 @@ function updateMonster(dt) {
         hasLOS(monster.pos.x, monster.pos.z, victim.pos.x, victim.pos.z));
       // 32: three hits lethal, wind-up/cooldown keep escape possible
       if (victim && victimDist < 2.45 && victimLos &&
-          !inSpawnSafeZone(victim.pos.x, victim.pos.z)) {
+          !inSpawnSafeZone(victim.pos.x, victim.pos.z) && !entryOnPad(victim)) {
         damageEntry(victim, 32, monster.pos.x, monster.pos.z, "foreman");
       } else sfx("whoosh");
       monster.attackEntry = null;
@@ -6706,8 +6792,9 @@ function updatePlayer(dt) {
   camera.rotation.x = player.pitch;
   camera.rotation.z = reduceMotion ? 0 : Math.sin(player.bobPhase) * player.bobAmp * 0.14;
   if (shake > 0.003) {
-    camera.rotation.z += (Math.random() - 0.5) * shake * 0.14;
-    camera.rotation.x += (Math.random() - 0.5) * shake * 0.1;
+    var shakeAmp = shake * (motionReduced() ? 0.2 : 1);
+    camera.rotation.z += (Math.random() - 0.5) * shakeAmp * 0.14;
+    camera.rotation.x += (Math.random() - 0.5) * shakeAmp * 0.1;
     shake *= Math.exp(-5.5 * dt);
   }
 
@@ -7118,6 +7205,7 @@ function makeCrewEntry(id, name, gear, isLocal, isHost) {
     title: gear && gear.title ? String(gear.title).slice(0, 32) : "",
     peerId: null, speaking: false,
     medkitStock: gear ? Math.max(0, Math.min(3, gear.medkits | 0)) : 0,
+    hasFlares: !!(gear && gear.flares),
     flareCharges: gear && gear.flares ? 5 : 2,
     stunCharges: gear && gear.stun ? 2 : 0, stunCd: 0,
     ready: false, disconnectedAt: 0, lastStateAt: 0, lastPosX: 0, lastPosZ: 0,
@@ -7743,6 +7831,14 @@ function hostHandleHello(conn, msg) {
     return reject("full", "That room is full — crews are capped at " + MP_MAX_CREW + " miners.");
   }
   var entry = makeCrewEntry("g" + (mpNextGuestSeq++), msg.name, msg.gear || {}, false, false);
+  if (mp.state === "shift") {
+    /* QA 1.12.1: brand-new mid-shift join spectates downed at spawn
+       with no consumable grant (reconnect-token path above exempt) */
+    entry.lateJoin = true;
+    entry.downed = true; entry.hp = 0; entry.bleed = BLEED_OUT_LEN;
+    entry.flareCharges = 0; entry.stunCharges = 0;
+    entry.medkitStock = 0; entry.decoyCharges = 0; entry.medgel = 0;
+  }
   entry.token = msg.token || null;
   entry.peerId = typeof msg.peerId === "string" ? msg.peerId.slice(0, 80) : null;
   entry.conn = conn;
@@ -7939,13 +8035,17 @@ function hostStartPayload(forEntry) {
     spawnIndex: idx, elapsed: missionElapsed(),
     gateOpen: gateOpen, shortcutOpen: shortcutOpen,
     banked: bankedMoney, bankedCount: bankedCount, quotaMet: quotaMet,
-    overtime: overtime
+    overtime: overtime,
+    entryState: forEntry ? { downed: !!forEntry.downed, dead: !!forEntry.dead,
+      hp: forEntry.hp, bleed: forEntry.bleed || 0,
+      lateJoin: !!forEntry.lateJoin } : null
   };
 }
 function hostStartShift() {
   if (!mpIsHost() || mp.state === "shift") return;
   var crew = connectedCrew();
   var cfg = shiftConfigFor(save.day, crew.length);
+  cfg.crewNLocked = crew.length;   // payout divisor locked at start (QA 1.12.1)
   mp.state = "shift";
   mp.resultShown = false;
   mp.clockRunning = false;
@@ -8004,13 +8104,30 @@ function guestApplyStart(start, rejoined) {
   if (start.gateOpen) flipPowerSwitch();
   if (start.shortcutOpen) flipShortcutLever();
   if (start.overtime) setAlarm(true);
+  /* reconnect / late-join: restore downed/dead state resetGame cleared */
+  if (start.entryState) {
+    localDowned = !!start.entryState.downed;
+    localDead = !!start.entryState.dead;
+    localBleed = start.entryState.bleed || 0;
+    if (localDowned || localDead) health = 0;
+    else if (typeof start.entryState.hp === "number")
+      health = Math.max(1, Math.min(100, start.entryState.hp));
+    document.getElementById("downed-banner").classList.toggle("show",
+      localDowned && !localDead);
+  }
   refreshHUD(); refreshMeters(); refreshCrewHUD(true);
   mpSendGuestState();   // host sees our spawn spot before drop-in
   // pointer lock needs a click on this machine
   gameState = "lobby";
   document.body.classList.remove("playing");
   hideOverlays();
-  document.getElementById("dropin-brief").textContent = rejoined
+  document.getElementById("dropin-brief").textContent =
+    (start.entryState && start.entryState.lateJoin)
+    ? "You joined mid-shift: you're downed at spawn. Your crew can revive you — click to watch."
+    : (start.entryState && (start.entryState.downed || start.entryState.dead))
+    ? "You're back in room " + mp.code + " — still " +
+      (start.entryState.dead ? "dead" : "downed") + ". Click to clock back in."
+    : rejoined
     ? "You're back in room " + mp.code + " — the shift is still running. Click to clock back in."
     : "Day " + start.cfg.day + " · quota $" + start.cfg.quota + " · crew of " +
       start.cfg.crew + ". Your crew is dropping in — click to clock in, your mouse will lock.";
@@ -8266,11 +8383,15 @@ function hostHandleGuestMessage(entry, msg) {
       }
     });
   } else if (msg.t === "ping") {
-    addPingMarker(msg.x, msg.y, msg.z, entry.name, entry.suit);
+    var px = Number(msg.x), py = Number(msg.y), pz = Number(msg.z);
+    if (!validPingCoords(px, py, pz) ||
+        Math.hypot(px - entry.pos.x, pz - entry.pos.z) > 25) return;
+    py = Math.max(0, Math.min(4, py));
+    addPingMarker(px, py, pz, entry.name, entry.suit);
     mp.crew.forEach(function (other) {
       if (other !== entry) {
-        mpSendToEntry(other, { t: "event", kind: "ping", x: msg.x, y: msg.y,
-                               z: msg.z, name: entry.name, suit: entry.suit });
+        mpSendToEntry(other, { t: "event", kind: "ping", x: px, y: py,
+                               z: pz, name: entry.name, suit: entry.suit });
       }
     });
   } else if (msg.t === "w2" && typeof W2 !== "undefined" && W2.hostMessage) {
@@ -8282,7 +8403,10 @@ function hostHandleGuestMessage(entry, msg) {
 function hostApplyGuestState(entry, msg) {
   if (mp.state !== "shift") return;
   var now = performance.now();
-  var dtPacket = Math.max(0.016, (now - (entry.lastStateAt || now)) / 1000);
+  var dtPacket = entry.lastStateAt ? (now - entry.lastStateAt) / 1000 : 0.05;
+  /* real dt, no 16ms floor; >30Hz packets drop without consuming the
+     timestamp, so move credit accrues honestly (QA 1.12.1) */
+  if (entry.lastStateAt && dtPacket < 1 / 30) return;
   entry.lastStateAt = now;
   var nx = Number(msg.x), nz = Number(msg.z);
   if (!isFinite(nx) || !isFinite(nz)) return;
@@ -8294,7 +8418,10 @@ function hostApplyGuestState(entry, msg) {
      7.4 m/s; credit accrues at 8.6 m/s with a 2.6m burst cap for
      knockback/lag, so sustained speed hacks clamp without
      rubber-banding honest play. */
-  var vmax = entry.downed ? 1.15 : entry.heavy ? 4.9 : 7.4;
+  var vmax = entry.downed ? 1.15
+    : entry._cargoMode === "drag" ? 2.1
+    : entry._cargoMode === "carry2" ? 3.4
+    : entry.heavy ? 4.9 : 7.4;
   var cap = entry.downed ? 0.7 : 2.6;
   entry.moveCredit = Math.min(cap, (entry.moveCredit === undefined ? cap : entry.moveCredit) +
     (vmax * 1.12 + 0.3) * Math.min(dtPacket, 0.5));
@@ -8305,9 +8432,18 @@ function hostApplyGuestState(entry, msg) {
   }
   entry.moveCredit -= dist;
   entry.obsSpeed = (entry.obsSpeed || 0) * 0.6 + (dist / Math.max(dtPacket, 0.04)) * 0.4;
-  // never let a clamped/stale packet park the entry inside geometry:
-  // hold the last clear spot until the guest reports a clear one
-  if (collides(nx, nz)) { nx = entry.pos.x; nz = entry.pos.z; }
+  // never let a clamped/stale packet park the entry inside geometry,
+  // and sample the segment so a >0.5m step cannot tunnel a wall:
+  // hold the last clear sample until the guest reports a clear one
+  if (dist > 0.5) {
+    var steps = Math.ceil(dist / 0.5), clearX = entry.pos.x, clearZ = entry.pos.z;
+    for (var si = 1; si <= steps; si++) {
+      var sx = entry.pos.x + (nx - entry.pos.x) * si / steps;
+      var sz = entry.pos.z + (nz - entry.pos.z) * si / steps;
+      if (collides(sx, sz)) { nx = clearX; nz = clearZ; break; }
+      clearX = sx; clearZ = sz;
+    }
+  } else if (collides(nx, nz)) { nx = entry.pos.x; nz = entry.pos.z; }
   entry.pos.x = nx; entry.pos.z = nz;
   entry.yaw = Number(msg.yaw) || 0;
   entry.pitch = Math.max(-1.5, Math.min(1.5, Number(msg.pitch) || 0));
@@ -8799,7 +8935,7 @@ function finishShiftMP(won, titleHtml, reason) {
     ? Math.floor(Math.max(0, SHIFT_LEN - elapsed)) * 2 * (shiftCfg.bonusMult || 1) : 0;
   var finaleBonus = won && shiftCfg.campaign && shiftCfg.campaign.finale && X.sealed()
     ? 750 + 25 * shiftCfg.day : 0;
-  var crewN = Math.max(1, connectedCrew().length);
+  var crewN = Math.max(1, shiftCfg.crewNLocked || connectedCrew().length);
   var payout = won ? Math.round((bankedMoney + bonus + finaleBonus) *
     (shiftCfg.payoutMult || 1) / (1 + 0.35 * (crewN - 1))) : 0;
   // who gets paid: alive and extracted (living, or downed ON the pad);
@@ -8815,7 +8951,7 @@ function finishShiftMP(won, titleHtml, reason) {
       t: "end", won: won, titleHtml: titleHtml || "", reason: reason || "",
       banked: bankedMoney, bankedCount: bankedCount, quota: QUOTA,
       elapsed: elapsed, overtime: overtime, bonus: bonus, payout: payout,
-      paidIds: paidIds, hostDay: save.day,
+      paidIds: paidIds, hostDay: save.day, crewN: crewN,
       crew: connectedCrew().map(function (e) {
         return { id: e.id, name: e.name, dead: e.dead, downed: e.downed };
       })
@@ -8840,6 +8976,8 @@ function guestApplyEnd(msg) {
   applyShiftEnd(msg.won, msg.titleHtml, msg.reason, msg);
 }
 function applyShiftEnd(won, titleHtml, reason, result) {
+  window.__dsLastPaid = !!(won && result && result.paidIds && result.paidIds[mp.myId]);
+  window.__dsLastPayoutCrewN = (result && result.crewN) || 1;
   gameState = won ? "won" : "failed";
   localPaused = false;
   updateMusicState(true);
@@ -9253,7 +9391,15 @@ function sendPing() {
     mpSendToHost({ t: "ping", x: x, y: y, z: z });
   }
 }
+function validPingCoords(x, y, z) {
+  return isFinite(x) && isFinite(y) && isFinite(z) &&
+    x >= tileX(0) - 2 && x <= tileX(COLS - 1) + 2 &&
+    z >= tileZ(0) - 2 && z <= tileZ(ROWS - 1) + 2;
+}
 function addPingMarker(x, y, z, name, suit) {
+  x = Number(x); y = Number(y); z = Number(z);
+  if (!validPingCoords(x, y, z)) return;
+  y = Math.max(0, Math.min(4, y));
   var color = suit && SUITS[suit] ? SUITS[suit].hex : 0xffb52e;
   var group = new THREE.Group();
   group.position.set(x, y, z);
@@ -9981,7 +10127,12 @@ var X = (function () {
     var w = b.path[0], dx = w.x - b.pos.x, dz = w.z - b.pos.z, d = Math.hypot(dx, dz);
     var step = speed * dt;
     if (d <= step + 0.05) { b.pos.x = w.x; b.pos.z = w.z; b.path.shift(); }
-    else { b.pos.x += dx / d * step; b.pos.z += dz / d * step; b.yaw = Math.atan2(dx, dz); }
+    else {
+      var nx = b.pos.x + dx / d * step, nz = b.pos.z + dz / d * step;
+      if (!collides(nx, b.pos.z)) b.pos.x = nx;   // axis slide, no wall clip
+      if (!collides(b.pos.x, nz)) b.pos.z = nz;
+      b.yaw = Math.atan2(dx, dz);
+    }
     b.speed = speed;
     return false;
   }
@@ -10001,6 +10152,7 @@ var X = (function () {
     if (fl) return { x: fl.x, z: fl.z, lure: true };
     var best = null, bs = Infinity;
     living.forEach(function (e) {
+      if (inSpawnSafeZone(e.pos.x, e.pos.z) || entryOnPad(e)) return;
       var d = Math.hypot(e.pos.x - b.pos.x, e.pos.z - b.pos.z);
       var hit = false;
       if (b.kind === "hush") hit = (e.noise || 0) > 0 && d < e.noise * 1.9 * dayCfg.hearMult;
@@ -10024,7 +10176,8 @@ var X = (function () {
       b.windup -= dt; b.speed = 0;
       if (b.windup <= 0) {
         living.forEach(function (e) {
-          if (Math.hypot(e.pos.x - b.pos.x, e.pos.z - b.pos.z) < 2.1 && b.cool <= 0) {
+          if (b.cool <= 0 && canHit(e, 2.1) &&
+              hasLOS(b.pos.x, b.pos.z, e.pos.x, e.pos.z)) {
             b.cool = 3.5;
             damageEntry(e, b.kind === "hush" ? 34 : 24, b.pos.x, b.pos.z, b.kind);
             var h = b.home[Math.random() * b.home.length | 0]; b.state = "retreat"; goTo(b, h.x, h.z);
@@ -11082,6 +11235,8 @@ var GFX = (function () {
     if (flashlight.shadow.map) { flashlight.shadow.map.dispose(); flashlight.shadow.map = null; }
     lampRigs.forEach(function (l) { l.cone.visible = QUALITY !== "low"; });
     document.querySelectorAll(".gfx-btn").forEach(function (b) { b.textContent = "GRAPHICS: " + QUALITY.toUpperCase(); });
+    /* world dust follows GFX low immediately (QA 1.12.1) */
+    if (window.DeadShiftW6 && DeadShiftW6.applyDust) DeadShiftW6.applyDust();
   }
   function cycleQuality() {
     QUALITY = QUALITY === "high" ? "medium" : QUALITY === "medium" ? "low" : "high";
@@ -11105,8 +11260,8 @@ var GFX = (function () {
   /* if the player never picked a setting, step down when the machine struggles */
   var slow = 0, frames = 0, acc = 0;
   function autoTune(dt) {
-    if (userChose || gameState !== "playing" || QUALITY === "low" || dt >= 0.1) return;
-    frames++; acc += dt;
+    if (userChose || gameState !== "playing" || QUALITY === "low") return;
+    frames++; acc += Math.min(dt, 0.1);   // worst frames count (clamped)
     if (acc < 3) return;
     slow = frames / acc < 38 ? slow + 1 : 0;
     frames = 0; acc = 0;
@@ -11344,18 +11499,28 @@ var W1 = (function () {
 
   /* ---- career tracking + results count-up ---- */
   var countedShift = false;
+  function countCareer(won, banked, crewN, paid, died) {
+    if (countedShift) return;
+    countedShift = true;
+    var c = career();
+    c.shifts++;
+    /* career loot = your personal share, only when you got paid */
+    if (paid) c.loot += Math.round(banked / (1 + 0.35 * (Math.max(1, crewN) - 1)));
+    if (won && paid) c.extractions++;
+    if (died) c.deaths++;
+    c.bestDay = Math.max(c.bestDay, save.day);
+    persistSave();
+  }
   var baseFinish = finishShift;
   finishShift = function (won, titleHtml, reason) {
     var wasApplied = payoutApplied;
     baseFinish(won, titleHtml, reason);
     safe(function () {
-      if (wasApplied || countedShift) return;
-      countedShift = true;
-      var c = career();
-      c.shifts++; c.loot += bankedMoney;
-      if (won) c.extractions++; else if (!mpActive()) c.deaths++;
-      c.bestDay = Math.max(c.bestDay, save.day);
-      persistSave();
+      if (wasApplied) return;
+      var paid = window.__dsLastPaid === true;
+      countCareer(won, bankedMoney, window.__dsLastPayoutCrewN || 1, paid,
+        !won && !mpActive());
+      if (countedShift) { /* banner below still runs once via wasApplied */ }
       if (won) sfx("extractDone");
       /* payout count-up banner */
       var overlay = $(won ? "win-overlay" : "fail-overlay");
@@ -11380,6 +11545,19 @@ var W1 = (function () {
   };
   var baseReset2 = resetGame;
   resetGame = function (opts) { baseReset2(opts); countedShift = false; };
+  /* guests never pass finishShift: count career from the end result
+     (host already counted via finishShift; countedShift dedupes) */
+  var baseApplyEnd1 = applyShiftEnd;
+  applyShiftEnd = function (won, titleHtml, reason, result) {
+    baseApplyEnd1(won, titleHtml, reason, result);
+    safe(function () {
+      if (!result) return;
+      var paid = !!(won && result.paidIds && result.paidIds[mp.myId]);
+      var me = (result.crew || []).filter(function (e) { return e.id === mp.myId; })[0];
+      countCareer(won, result.banked || 0, result.crewN || 1, paid,
+        !!(me && me.dead) || localDead);
+    });
+  };
   safe(function () {
     var baseDown = downEntry;
     downEntry = function (entry, cause) {
@@ -11620,7 +11798,7 @@ var W2 = (function () {
                      apply: function (c) { c.staminaDrainMult *= 1.6; } },
     flare_shortage:{ name: "Flare Shortage", pay: 1.05, desc: "One fewer flare this shift.",
                      apply: function (c) { c.flareDelta -= 1; } },
-    artifact_bounty:{ name: "Artifact Bounty", pay: 1.0, desc: "Bonus for every artifact banked (scales with the day, caps $300).",
+    artifact_bounty:{ name: "Artifact Bounty", pay: 1.0, desc: "Bonus for every artifact banked (scales with the day, caps $300/shift).",
                      apply: function (c) { c.bonusType = "artifact";
                        c.bonusAmount = Math.min(300, Math.round(75 * (c.valueMult || 1) / 5) * 5); } },
     rush_hour:     { name: "Rush Hour", pay: 1.40, desc: "Clock −20%, loot worth +10%.",
@@ -11673,6 +11851,10 @@ var W2 = (function () {
     (list || []).forEach(function (id) {
       if (CONTRACTS[id] && out.indexOf(id) < 0 && out.length < 3) out.push(id);
     });
+    /* canonical registry order (QA 1.12.1): apply() order must not
+       depend on click order (lampScale/valueMult interactions) */
+    var order = Object.keys(CONTRACTS);
+    out.sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
     return out;
   }
   function selection() {
@@ -11706,6 +11888,8 @@ var W2 = (function () {
     cfg.bonusMult = 1; cfg.bonusType = null; cfg.bonusAmount = 0;
     cfg.senseMult *= diff.sense; cfg.hearMult *= diff.sense;
     sel.contracts.forEach(function (id) { CONTRACTS[id].apply(cfg); });
+    cfg.hearMult = Math.min(2.0, cfg.hearMult);
+    cfg.senseMult = Math.min(1.65, cfg.senseMult);
     cfg.quota = Math.max(50, Math.round(cfg.quota * cfg.quotaMult / 5) * 5);
     cfg.shiftLen = Math.max(120, Math.round(cfg.shiftLen * cfg.clockMult) + cfg.clockAdd);
     cfg.chaseSpeed = Math.min(6.6, cfg.chaseSpeed * cfg.speedMult);
@@ -11717,7 +11901,7 @@ var W2 = (function () {
   /* ---------- local gear state ---------- */
   var sensor = { on: false, charge: 100, pingAt: 0, beepAt: 0 };
   var decoyCharges = 0, decoyCd = 0, decoys = [];
-  var xpCounted = false, shiftBankedTypes = {};
+  var xpCounted = false, shiftBankedTypes = {}, shiftBountyPaid = 0;
   var twin = { active: false, pos: new THREE.Vector3(0, 0, 0), yaw: 0, stunTimer: 0,
                windup: 0, cooldown: 0, path: [], repathAt: 0, group: null, net: null, observed: false };
   safe(function () {
@@ -11749,7 +11933,7 @@ var W2 = (function () {
   var baseReset = resetGame;
   resetGame = function (opts) {
     baseReset(opts);
-    xpCounted = false; shiftBankedTypes = {};
+    xpCounted = false; shiftBankedTypes = {}; shiftBountyPaid = 0;
     sensor.on = false; sensor.charge = 100;
     decoyCharges = save.upgrades.decoy ? save.upgrades.decoy + 1 : 0;
     decoyCd = 0;
@@ -11807,7 +11991,10 @@ var W2 = (function () {
       if (shiftCfg.bonusType && !mpIsGuest()) {
         var n = items.filter(function (it) { return it.type === shiftCfg.bonusType; }).length;
         if (n > 0) {
-          var bonus = n * shiftCfg.bonusAmount;
+          /* $300 total per shift, not per bank (QA 1.12.1) */
+          var bonus = Math.min(n * shiftCfg.bonusAmount, 300 - shiftBountyPaid);
+          if (bonus > 0) {
+          shiftBountyPaid += bonus;
           bankedMoney += bonus;
           toast("ARTIFACT BOUNTY +$" + bonus + " — $" + bankedMoney + " / $" + QUOTA, 3200);
           if (!quotaMet && bankedMoney >= QUOTA) {
@@ -11816,6 +12003,7 @@ var W2 = (function () {
             toast("QUOTA MET — EVERYONE TO THE PAD, HOLD E TO EXTRACT!", 4200);
           }
           refreshHUD();
+          }
         }
       }
     });
@@ -12046,18 +12234,25 @@ var W2 = (function () {
 
   /* ---------- gear: sensor / decoy / med-gel ---------- */
   function monsterPoints() {
-    var pts = [{ name: "FOREMAN", x: monster.pos.x, z: monster.pos.z }];
-    if (auditor.active) pts.push({ name: "AUDITOR", x: auditor.pos.x, z: auditor.pos.z });
-    if (twin.active) pts.push({ name: "AUDITOR", x: twin.pos.x, z: twin.pos.z });
+    /* motion sensor: only MOVING monsters register (QA 1.12.1) */
+    var pts = [];
+    if ((monster.speedCurrent || 0) >= 0.3)
+      pts.push({ name: "FOREMAN", x: monster.pos.x, z: monster.pos.z });
+    if (auditor.active && (auditor.speedCurrent || 0) >= 0.3)
+      pts.push({ name: "AUDITOR", x: auditor.pos.x, z: auditor.pos.z });
+    if (twin.active && (twin.speed || 0) >= 0.3)
+      pts.push({ name: "AUDITOR", x: twin.pos.x, z: twin.pos.z });
     safe(function () {
       X.beasts.forEach(function (b) {
-        if (b.active) pts.push({ name: b.name.toUpperCase(), x: b.pos.x, z: b.pos.z });
+        if (b.active && (b.speed || 0) >= 0.3)
+          pts.push({ name: b.name.toUpperCase(), x: b.pos.x, z: b.pos.z });
       });
     });
     safe(function () {
       var w3 = window.DeadShiftW3;
       if (w3) [w3.surgeon, w3.static].forEach(function (b) {
-        if (b && b.active) pts.push({ name: b.name.replace("THE ", ""), x: b.pos.x, z: b.pos.z });
+        if (b && b.active && (b.speed || 0) >= 0.3)
+          pts.push({ name: b.name.replace("THE ", ""), x: b.pos.x, z: b.pos.z });
       });
     });
     safe(function () {   /* Tallyman: sensor sees it only while moving */
@@ -12257,6 +12452,7 @@ var W2 = (function () {
     }
     twin.stunTimer = Math.max(0, twin.stunTimer - dt);
     twin.cooldown = Math.max(0, twin.cooldown - dt);
+    twin.speed = 0;
     var crew = livingCrew();
     if (!crew.length || twin.stunTimer > 0) { twin.group.position.copy(twin.pos); return; }
     twin.observed = crew.some(function (e) { return observesPoint(e, twin.pos.x, twin.pos.z); });
@@ -12267,7 +12463,7 @@ var W2 = (function () {
       if (d < bestD) { bestD = d; target = e; }
     });
     if (!target) { twin.group.position.copy(twin.pos); return; }
-    twin.yaw = Math.atan2(-(target.pos.x - twin.pos.x), -(target.pos.z - twin.pos.z));
+    twin.yaw = Math.atan2(target.pos.x - twin.pos.x, target.pos.z - twin.pos.z);
     if (!twin.observed) {
       if (bestD < 1.7 && twin.cooldown <= 0 && !entryOnPad(target) &&
           Math.hypot(twin.pos.x - PAD.x, twin.pos.z - PAD.z) >= 3.0) {
@@ -12293,10 +12489,28 @@ var W2 = (function () {
         var d = Math.hypot(dx, dz);
         if (d < 0.35 && twin.path.length) twin.path.shift();
         else if (d > 0.01) {
+          var ox = twin.pos.x, oz = twin.pos.z;
           var nx = twin.pos.x + dx / d * speed * dt;
           var nz = twin.pos.z + dz / d * speed * dt;
           if (!collides(nx, twin.pos.z)) twin.pos.x = nx;
           if (!collides(twin.pos.x, nz)) twin.pos.z = nz;
+          twin.speed = Math.hypot(twin.pos.x - ox, twin.pos.z - oz) / Math.max(dt, 0.001);
+          /* unstuck: intended speed but barely moving -> repath + nudge */
+          if (twin.speed < speed * 0.25) {
+            twin.stuckT = (twin.stuckT || 0) + dt;
+            if (twin.stuckT > 0.55) {
+              twin.stuckT = 0; twin.path = []; twin.repathAt = 0;
+              for (var rr = 0.5; rr <= 3.2; rr += 0.45) {
+                var placed = false;
+                for (var aa = 0; aa < 12 && !placed; aa++) {
+                  var cx = twin.pos.x + Math.cos(aa / 12 * 6.283) * rr;
+                  var cz = twin.pos.z + Math.sin(aa / 12 * 6.283) * rr;
+                  if (!collides(cx, cz)) { twin.pos.x = cx; twin.pos.z = cz; placed = true; }
+                }
+                if (placed) break;
+              }
+            }
+          } else twin.stuckT = 0;
         }
       }
     }
@@ -12378,6 +12592,7 @@ var W2 = (function () {
         mp.localEntry.medgel = save.upgrades.medgel;
         mp.localEntry.title = save.title || "";
         mp.localEntry.medkitStock = save.medkits;
+        mp.localEntry.hasFlares = !!save.upgrades.flares;
         mp.localEntry.flareCharges = save.upgrades.flares ? 5 : 2;
       }
     });
@@ -12392,6 +12607,7 @@ var W2 = (function () {
         entry.decoyCharges = entry.decoyLevel ? entry.decoyLevel + 1 : 0;
         entry.medgel = Math.max(0, Math.min(3, msg.gear.medgel | 0));
         entry.medkitStock = Math.max(0, Math.min(3, msg.gear.medkits | 0));
+        entry.hasFlares = !!msg.gear.flares;
         entry.flareCharges = msg.gear.flares ? 5 : 2;
       }
       entry.title = String(msg.gear.title || "").slice(0, 32);
@@ -12440,7 +12656,9 @@ var W2 = (function () {
         e.decoyCharges = e.decoyLevel ? e.decoyLevel + 1 : (e.isLocal && save.upgrades.decoy ? save.upgrades.decoy + 1 : 0);
         e.decoyCd = 0;
         if (!e.isLocal) {
-          e.flareCharges = Math.max(0, (e.flareCharges | 0)) || 2;
+          /* full refill host-side, satchel + contract flareDelta */
+          e.flareCharges = Math.max(0,
+            (e.hasFlares ? 5 : 2) + ((shiftCfg && shiftCfg.flareDelta) || 0));
         }
       });
     });
@@ -12674,6 +12892,14 @@ var W2 = (function () {
         try { voice.calls[k].close(); } catch (e) {}
         voiceDropCall(k);
       });
+      /* mic off for real: stop tracks, clear speaking everywhere */
+      if (voice.stream) voice.stream.getTracks().forEach(function (t) {
+        try { t.stop(); } catch (e) {}
+      });
+      voice.on = false; voice.stream = null; voice.analyser = null;
+      voice.speaking = false; voice.status = "Voice off.";
+      (mp.crew || []).forEach(function (e) { e.speaking = false; });
+      if (mp.localEntry) mp.localEntry.speaking = false;
     });
     baseLeave(fromPause);
   };
@@ -12686,6 +12912,17 @@ var W2 = (function () {
       return;
     }
     sensor.charge = Math.max(0, sensor.charge - dt * (100 / 180));
+    if (window.__dsSignalActive) {
+      /* signal event: sensor genuinely garbled, no reading/ping */
+      var hud0 = hud || document.getElementById("w2-sensor");
+      if (!hud0) {
+        hud0 = document.createElement("div"); hud0.id = "w2-sensor";
+        hud0.className = "hud-plate"; document.body.appendChild(hud0);
+      }
+      hud0.innerHTML = "◉ MOTION — ▓▓ STATIC ▓▓ · cell " + Math.ceil(sensor.charge) + "%";
+      hud0.classList.add("show"); hud0.classList.remove("close");
+      return;
+    }
     if (sensor.charge <= 0) {
       sensor.on = false;
       toast("SENSOR CELL DEAD — REFILLS NEXT SHIFT", 2400);
@@ -14512,8 +14749,22 @@ var W3 = (function () {
     if (mapId === "glass") return W11MAP.rosterFor(day);
     return { surgeon: day >= 5, static: day >= 7, hush: null, moth: null };
   }
+  var BASE_HOMES = {
+    surgeon: [P(3, 15), P(22, 15), P(12, 2)],
+    static: [P(31, 9), P(3, 9), P(41, 9)],
+    hush: [P(42, 3), P(41, 10), P(43, 17), P(39, 9), P(45, 20)],
+    moth: [P(52, 4), P(52, 11), P(50, 2), P(55, 12), P(46, 10)]
+  };
   function resetNewMonsters() {
     var roster = rosterFor(currentMap, shiftCfg.day);
+    /* alt-map homes are per-map (QA 1.12.1): restore base homes
+       first so station/quarry after glass/derelict never inherit
+       the previous map's homes; wander/retreat read b.home too */
+    surgeon.home = BASE_HOMES.surgeon.slice();
+    statik.home = BASE_HOMES.static.slice();
+    X.beasts.forEach(function (b) {
+      if (BASE_HOMES[b.kind]) b.home = BASE_HOMES[b.kind].slice();
+    });
     newMonsters.forEach(function (b) {
       b.active = !!roster[b.id];
       var h = b.home[0];
@@ -14529,6 +14780,7 @@ var W3 = (function () {
       /* Hush nests in flooded lower decks, Moth over cargo/aft hold */
       var homes = { hush: P(41, 15), moth: P(52, 9) };
       X.beasts.forEach(function (b) {
+        if (homes[b.kind]) b.home = [homes[b.kind]];
         if (b.active && homes[b.kind]) {
           b.pos.set(homes[b.kind].x, 0, homes[b.kind].z);
           b.path = []; b.goal = null; b.group.position.copy(b.pos);
@@ -14542,6 +14794,7 @@ var W3 = (function () {
       var gh = W11MAP.monsterHomes;
       var ghomes = { hush: P(gh.hush.c, gh.hush.r), moth: P(gh.moth.c, gh.moth.r) };
       X.beasts.forEach(function (b) {
+        if (ghomes[b.kind]) b.home = [ghomes[b.kind]];
         if (b.active && ghomes[b.kind]) {
           b.pos.set(ghomes[b.kind].x, 0, ghomes[b.kind].z);
           b.path = []; b.goal = null; b.group.position.copy(b.pos);
@@ -14579,7 +14832,7 @@ var W3 = (function () {
       var nz = b.pos.z + dz / d * speed * dt;
       if (!collides(nx, b.pos.z)) b.pos.x = nx;
       if (!collides(b.pos.x, nz)) b.pos.z = nz;
-      b.yaw = angleLerp(b.yaw, Math.atan2(-dx, -dz), Math.min(1, dt * 7));
+      b.yaw = angleLerp(b.yaw, Math.atan2(dx, dz), Math.min(1, dt * 7));
       /* unstuck: prop colliders sit inside floor tiles; never wedge */
       if (Math.hypot(b.pos.x - ox, b.pos.z - oz) < speed * dt * 0.25) {
         b.stuck = (b.stuck || 0) + dt;
@@ -14688,7 +14941,7 @@ var W3 = (function () {
     if (dist < 1.75 && b.cooldown <= 0 && !entryOnPad(target.e) &&
         Math.hypot(b.pos.x - PAD.x, b.pos.z - PAD.z) >= 3.0) {
       b.windup += dt; b.speed = 0;
-      b.yaw = Math.atan2(-(tp.x - b.pos.x), -(tp.z - b.pos.z));
+      b.yaw = Math.atan2(tp.x - b.pos.x, tp.z - b.pos.z);
       if (b.windup >= 0.4) {
         b.windup = 0; b.cooldown = 6;
         cueMonster(b, "attack");
@@ -14730,7 +14983,7 @@ var W3 = (function () {
         var d = Math.hypot(e.pos.x - b.pos.x, e.pos.z - b.pos.z);
         if (d < nd) { nd = d; near = e; }
       });
-      b.yaw = Math.atan2(-(near.pos.x - b.pos.x), -(near.pos.z - b.pos.z));
+      b.yaw = Math.atan2(near.pos.x - b.pos.x, near.pos.z - b.pos.z);
       if (now > b.cueAt) { b.cueAt = now + 1600; cueMonster(b, "near"); }
       placeMonster(b); return;
     }
@@ -14924,9 +15177,9 @@ var W3 = (function () {
     html += "</div>";
     if (finalePending())
       html += '<div class="md" style="font-size:12px;opacity:.85">⚠ Finale shift pending — the last shift runs in <b>The Quarry</b> whatever is picked.</div>';
-    if (sel === "glass" && typeof mp !== "undefined" && mp.crew &&
+    if (sel !== "quarry" && typeof mp !== "undefined" && mp.crew &&
         mp.crew.some(function (e) { return !e.isLocal && e._w11old; }))
-      html += '<div class="md" style="font-size:12px;color:#ffb52e">⚠ A crew member is on an OLD BUILD — the Glass Deep will not sync for them (Quarry geometry, no Tallyman). Have them refresh, or pick another destination.</div>';
+      html += '<div class="md" style="font-size:12px;color:#ffb52e">⚠ A crew member is on an OLD BUILD — this destination will not sync for them (Quarry geometry, no new monsters/loot). Have them refresh, or pick the Quarry.</div>';
     if (!editable)
       html += '<div style="font-size:12px;opacity:.8">Host picks the location.</div>';
     return html;
@@ -15061,6 +15314,34 @@ var W3 = (function () {
           if (W2.twin.group) W2.twin.group.position.copy(W2.twin.pos);
         }
       }
+      /* spawn sanity (QA 1.12.1): no monster starts inside a prop
+         collider or stacked on another monster (Glass Moth/Foreman
+         shared tile(12,2); Quarry Hush/Static homes can sit in props) */
+      var rosterM = [monster];
+      if (typeof auditor !== "undefined" && auditor && auditor.active) rosterM.push(auditor);
+      if (typeof W2 !== "undefined" && W2.twin && W2.twin.active) rosterM.push(W2.twin);
+      X.beasts.forEach(function (b) { if (b.active) rosterM.push(b); });
+      newMonsters.forEach(function (b) { if (b.active) rosterM.push(b); });
+      rosterM.forEach(function (m, mi) {
+        function badSpot(x, z) {
+          if (collides(x, z)) return true;
+          for (var j = 0; j < mi; j++)
+            if (Math.hypot(rosterM[j].pos.x - x, rosterM[j].pos.z - z) < 1.6) return true;
+          return false;
+        }
+        if (badSpot(m.pos.x, m.pos.z)) {
+          for (var rr = 0.6; rr <= 4.2; rr += 0.45) {
+            var placed = false;
+            for (var aa = 0; aa < 12 && !placed; aa++) {
+              var cx = m.pos.x + Math.cos(aa / 12 * 6.283) * rr;
+              var cz = m.pos.z + Math.sin(aa / 12 * 6.283) * rr;
+              if (!badSpot(cx, cz)) { m.pos.x = cx; m.pos.z = cz; placed = true; }
+            }
+            if (placed) break;
+          }
+          if (m.group) m.group.position.copy(m.pos);
+        }
+      });
       updateObjective();
     });
   };
@@ -15397,23 +15678,13 @@ var W3 = (function () {
     });
     return t;
   };
-  /* station room tone: low electrical hum under everything */
+  /* Station hum removed (QA 1.12.1): W4 roomTone already runs the
+     identical 59Hz sawtooth on station — two of them doubled. */
   var hum = null;
   function humTick() {
-    if (!audioCtx || !masterGain) return;
-    if (isStation() && gameState === "playing" && !muted) {
-      if (!hum) {
-        var osc = audioCtx.createOscillator(), g = audioCtx.createGain();
-        osc.type = "sawtooth"; osc.frequency.value = 59;
-        var f = audioCtx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 180;
-        g.gain.value = 0;
-        osc.connect(f); f.connect(g); g.connect(masterGain);
-        osc.start();
-        hum = { osc: osc, gain: g };
-      }
-      hum.gain.gain.setTargetAtTime(0.012, audioCtx.currentTime, 0.4);
-    } else if (hum) {
-      hum.gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.2);
+    if (hum) {
+      try { hum.osc.stop(); hum.osc.disconnect(); hum.gain.disconnect(); } catch (e) {}
+      hum = null;
     }
   }
   var baseMusicLevels = desiredMusicLevels;
@@ -15491,7 +15762,7 @@ var W3 = (function () {
    Local-only features; nothing here touches the wire format.
    ===================================================================== */
 var W4 = (function () {
-  var VERSION = "WAVE 12 · BUILD 1.12.0 · PROTOCOL 3";
+  var VERSION = "WAVE 12 · BUILD 1.12.1 · PROTOCOL 3";
   function $(id) { return document.getElementById(id); }
   function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
   function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
@@ -15504,7 +15775,7 @@ var W4 = (function () {
     if (rawA) { a11y.captions = !!rawA.captions; a11y.flashReduce = !!rawA.flashReduce;
       a11y.shapeDanger = rawA.shapeDanger !== false; }
   } catch (e) {}
-  function persistA11y() { try { window.localStorage.setItem(A11Y_KEY, JSON.stringify(a11y)); } catch (e) {} }
+  function persistA11y() { try { window.localStorage.setItem(A11Y_KEY, JSON.stringify(a11y)); } catch (e) { if (window.__dsPersistFailed) window.__dsPersistFailed(); } }
 
   var ACTIONS = [
     ["forward", "Move forward", "KeyW"], ["back", "Move back", "KeyS"],
@@ -15518,15 +15789,43 @@ var W4 = (function () {
     ["ping", "Ping", "KeyV"], ["chat", "Crew chat", "KeyT"],
     ["mute", "Mute", "KeyM"], ["music", "Music on/off", "KeyN"]
   ];
+  /* Hardcoded keys owned by other systems (QA 1.12.1): binding an
+     action onto one of these would double-fire or dead-end it, so
+     they are reserved in remap, stored binds and import alike. */
+  var RESERVED_KEYS = { KeyY: "throw / toss", KeyU: "shove", KeyI: "UV torch",
+    KeyB: "push-to-talk", KeyP: "pause", KeyL: "land lever",
+    Digit1: "emotes", Digit2: "emotes", Digit3: "emotes", Digit4: "emotes",
+    Escape: "pause / cancel", Tab: "browser focus" };
+  function validBindCode(code) {
+    return typeof code === "string" && code.length > 0 && code.length <= 24 &&
+      !RESERVED_KEYS[code];
+  }
+  /* Apply a binds object safely: non-empty strings only, no reserved
+     keys, no duplicates (first action in ACTIONS order wins; losers
+     keep their current/default bind). Returns count applied. */
+  function applyBindsSafe(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return 0;
+    var taken = {}, applied = 0;
+    ACTIONS.forEach(function (a) {
+      var code = raw[a[0]];
+      if (validBindCode(code) && !taken[code]) {
+        binds[a[0]] = code; taken[code] = a[0]; applied++;
+      } else if (!taken[binds[a[0]]]) {
+        taken[binds[a[0]]] = a[0];
+      }
+    });
+    return applied;
+  }
   var binds = {};
   ACTIONS.forEach(function (a) { binds[a[0]] = a[2]; });
   try {
     var rawK = JSON.parse(window.localStorage.getItem(KEYS_KEY) || "null");
-    if (rawK) ACTIONS.forEach(function (a) {
-      if (typeof rawK[a[0]] === "string" && rawK[a[0]]) binds[a[0]] = rawK[a[0]];
-    });
+    if (rawK) applyBindsSafe(rawK);
   } catch (e) {}
-  function persistBinds() { try { window.localStorage.setItem(KEYS_KEY, JSON.stringify(binds)); } catch (e) {} }
+  function persistBinds() {
+    try { window.localStorage.setItem(KEYS_KEY, JSON.stringify(binds)); }
+    catch (e) { if (window.__dsPersistFailed) window.__dsPersistFailed(); }
+  }
   function codeLabel(code) {
     return code.replace(/^Key/, "").replace(/^Digit/, "").replace("ShiftLeft", "L-SHIFT")
       .replace("ShiftRight", "R-SHIFT").replace("ControlLeft", "L-CTRL")
@@ -15563,7 +15862,11 @@ var W4 = (function () {
   window.addEventListener("keydown", function (e) {
     if (listeningFor) {
       e.preventDefault(); e.stopImmediatePropagation();
-      if (e.code !== "Escape") {
+      if (e.code !== "Escape" && RESERVED_KEYS[e.code]) {
+        toast("⚠ " + codeLabel(e.code) + " IS RESERVED FOR " +
+          RESERVED_KEYS[e.code].toUpperCase() + " — PICK ANOTHER KEY", 3200);
+        sfx("click");
+      } else if (e.code !== "Escape") {
         /* conflict handling: swap with whoever held the key */
         ACTIONS.forEach(function (a) {
           if (a[0] !== listeningFor && binds[a[0]] === e.code) {
@@ -15653,6 +15956,7 @@ var W4 = (function () {
       "body.w4-flash-reduce #damage-flash{transition:opacity .35s}" +
       "body.w4-flash-reduce #hud-timer-wrap.overtime #hud-timer,body.w4-flash-reduce #hud-timer-wrap.urgent #hud-timer,body.w4-flash-reduce .meter.low .meter-bar{animation:none!important}" +
       "body.w4-flash-reduce #lowhp{transition:opacity .4s}" +
+      "body.ds-reduce-motion *,body.ds-reduce-motion *::before,body.ds-reduce-motion *::after{animation-duration:.01ms!important;transition-duration:.01ms!important}" +
       "#danger .w4-shape{font-size:15px;margin-right:6px}";
     document.head.appendChild(style);
   });
@@ -15660,14 +15964,58 @@ var W4 = (function () {
   /* ---------- captions ---------- */
   var captionEl = document.createElement("div");
   captionEl.id = "w4-captions";
+  captionEl.setAttribute("role", "status");
+  captionEl.setAttribute("aria-live", "polite");
   document.body.appendChild(captionEl);
   var captionUntil = 0;
-  function caption(text, ms) {
-    if (!a11y.captions) return;
+  /* QA 1.12.1 single caption queue: W4/W8/W10/W11 all delegate here
+     (window.__dsCaption) so systems stop killing each other's timers.
+     Priority: 3 urgent (hit/alarm/complete/failed), 2 events,
+     1 breath/ambient. Higher preempts; equal/lower queues (cap 3). */
+  var capQueue = [], capCurPrio = 0, capTimer = null;
+  function capPrioOf(text) {
+    var t = String(text).toLowerCase();
+    if (/hit|alarm|klaxon|died|complete|failed|quota|downed|extract|battery dead|torch died/.test(t)) return 3;
+    if (/breath|breathing|counting close|ambient/.test(t)) return 1;
+    return 2;
+  }
+  function capShow(text, ms, prio) {
     captionEl.textContent = text;
     captionEl.classList.add("show");
-    captionUntil = performance.now() + (ms || 2600);
+    capCurPrio = prio;
+    captionUntil = performance.now() + ms;
+    clearTimeout(capTimer);
+    capTimer = setTimeout(capAdvance, ms);
   }
+  function capAdvance() {
+    capTimer = null;
+    if (!capQueue.length) {
+      captionEl.classList.remove("show");
+      captionUntil = 0; capCurPrio = 0;
+      return;
+    }
+    capQueue.sort(function (a, b) { return b.prio - a.prio; });
+    var next = capQueue.shift();
+    capShow(next.text, next.ms, next.prio);
+  }
+  function caption(text, ms, prio) {
+    if (!a11y.captions || !text) return;
+    ms = ms || 2600;
+    prio = prio || capPrioOf(text);
+    var now = performance.now();
+    if (now >= captionUntil || prio > capCurPrio) { capShow(text, ms, prio); return; }
+    if (capQueue.some(function (q) { return q.text === text; })) return;
+    capQueue.push({ text: text, ms: ms, prio: prio });
+    if (capQueue.length > 3) {
+      capQueue.sort(function (a, b) { return a.prio - b.prio; });
+      capQueue.shift();   // drop oldest lowest-priority
+    }
+  }
+  window.__dsCaption = caption;
+  window.__dsCaptionState = function () {
+    return { text: captionEl.textContent, showing: captionEl.classList.contains("show"),
+             queued: capQueue.length, prio: capCurPrio };
+  };
   var SFX_CAPTIONS = { bank: "[loot banked]", quota: "[quota met]", alarm: "[alarm]",
     gate: "[heavy gate grinding]", switch: "[power routing clunks]", hurt: "[you are hit]",
     growl: "[something growls nearby]", sting: "[danger sting]", zap: "[stun device fires]",
@@ -15744,12 +16092,26 @@ var W4 = (function () {
       osc.start();
       roomTone = { osc: osc, gain: g };
     }
-    if (roomTone)
+    if (roomTone) {
       roomTone.gain.gain.setTargetAtTime(want ? 0.011 : 0, audioCtx.currentTime, 0.5);
+      if (!want && !roomTone.stopAt) {
+        /* stop + disconnect after the fade instead of running forever */
+        var fading = roomTone;
+        fading.stopAt = setTimeout(function () {
+          if (roomTone === fading) { roomTone = null; roomToneMap = ""; }
+          try { fading.osc.stop(); } catch (e) {}
+          try { fading.osc.disconnect(); fading.gain.disconnect(); } catch (e) {}
+        }, 1400);
+      } else if (want && roomTone.stopAt) {
+        clearTimeout(roomTone.stopAt); roomTone.stopAt = null;
+      }
+    }
   }
   function stopRoomTone() {
     if (!roomTone) return;
+    if (roomTone.stopAt) clearTimeout(roomTone.stopAt);
     try { roomTone.osc.stop(); } catch (e) {}
+    try { roomTone.osc.disconnect(); roomTone.gain.disconnect(); } catch (e) {}
     roomTone = null; roomToneMap = "";
   }
   var stingerAt = 0;
@@ -15774,7 +16136,7 @@ var W4 = (function () {
      midrange, nothing below 300Hz carries information alone) */
   var voiceAt = {};
   function vocalTick(now) {
-    if (gameState !== "playing" || !audioCtx || muted) return;
+    if (gameState !== "playing") return;   // captions emit muted / no audioCtx too
     var defs = [
       ["foreman", monster.pos, true, function (v) { blip(196, 0.28, "sawtooth", 0.05 * v, 147); }, "[pickaxe drags on stone]"],
       ["auditor", auditor.pos, auditor.active, function (v) { noiseBurst(0.3, 3000, 0.05 * v, "bandpass"); }, "[paper shuffles]"]
@@ -15799,8 +16161,9 @@ var W4 = (function () {
       var dist = Math.hypot(player.pos.x - d[1].x, player.pos.z - d[1].z);
       if (dist > 18 || now < (voiceAt[d[0]] || 0)) return;
       voiceAt[d[0]] = now + 2600 + Math.random() * 1800;
-      d[3](Math.max(0.15, 1 - dist / 18));
-      if (dist < 13) caption(d[4] + " — " + bearingWord(d[1].x, d[1].z), 2400);
+      if (audioCtx && !muted) d[3](Math.max(0.15, 1 - dist / 18));
+      if (dist < 8) caption("[breathing close — " + bearingWord(d[1].x, d[1].z) + "]", 2000, 1);
+      else if (dist < 13) caption(d[4] + " — " + bearingWord(d[1].x, d[1].z), 2400);
     });
   }
 
@@ -15822,7 +16185,8 @@ var W4 = (function () {
   }
   function startTutorial(force) {
     if (!force && !tutorialWanted()) return;
-    tutorial.active = true; tutorial.step = 0; tutorial.sawTorch = false;
+    tutorial.active = true; tutorial.step = 0;
+    tutorial.sawTorch = !!flashOn;   // torch defaults on: step must not stall
     renderTutorial();
     logEvent("tutorial", "start");
   }
@@ -15836,10 +16200,15 @@ var W4 = (function () {
     if (!tutorial.active) { tutEl.classList.remove("show"); return; }
     var html = "<h4>◈ FIRST SHIFT — COMPANY TRAINING</h4>";
     TUT_STEPS.forEach(function (t, i) {
+      var line = t.replace("press E", "press " + codeLabel(binds.interact))
+                  .replace("Press F", "Press " + codeLabel(binds.torch))
+                  .replace("HOLD E", "HOLD " + codeLabel(binds.interact));
       html += "<div class='" + (i < tutorial.step ? "done" : "") + "'>" +
-        (i < tutorial.step ? "✓ " : i === tutorial.step ? "▸ " : "· ") + esc(t) + "</div>";
+        (i < tutorial.step ? "✓ " : i === tutorial.step ? "▸ " : "· ") + esc(line) + "</div>";
     });
-    html += "<button type='button' id='w4-tut-skip'>SKIP TRAINING</button>";
+    html += "<button type='button' id='w4-tut-skip'>SKIP TRAINING</button>" +
+      "<div style='font-size:11px;opacity:.75'>Skip: pause (P) frees the mouse, " +
+      "then click SKIP TRAINING.</div>";
     tutEl.innerHTML = html;
     tutEl.classList.add("show");
     var skip = $("w4-tut-skip");
@@ -15851,7 +16220,7 @@ var W4 = (function () {
     if (tutorial.step === 0 && !inSpawnSafeZone(player.pos.x, player.pos.z)) tutorial.step = 1;
     if (tutorial.step === 1 && carrying) tutorial.step = 2;
     if (tutorial.step === 2 && bankedMoney > 0) tutorial.step = 3;
-    if (tutorial.step === 3 && tutorial.sawTorch) tutorial.step = 4;
+    if (tutorial.step === 3 && (tutorial.sawTorch || flashOn)) tutorial.step = 4;
     if (tutorial.step === 4 && quotaMet) {
       toast("◈ TRAINING COMPLETE — STAND ON THE PAD AND HOLD E. GOOD LUCK, MINER.", 5000);
       endTutorial(true);
@@ -15860,7 +16229,7 @@ var W4 = (function () {
     if (tutorial.step !== before) renderTutorial();
   }
   var baseSetFlash = setFlashlight;
-  setFlashlight = function (on) { baseSetFlash(on); if (on) tutorial.sawTorch = true; };
+  setFlashlight = function (on) { baseSetFlash(on); tutorial.sawTorch = true; };   // any F toggle counts
 
   /* ---------- save export / import / backup / bug bundle ---------- */
   function exportCode() {
@@ -15868,32 +16237,63 @@ var W4 = (function () {
       save: save, settings: settings, a11y: a11y, binds: binds };
     return "DS4." + btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
   }
+  /* After import/restore: registry-filter achievements/cosmetics,
+     re-evaluate, re-apply cosmetics + flash/dust/brightness. */
+  function afterSaveSwap() {
+    safe(function () {
+      if (window.__dsSanitizeW12) window.__dsSanitizeW12();
+    });
+    persistSave();
+    safe(function () { applyFlashSetting(); });
+    safe(function () {
+      if (window.DeadShiftW6 && DeadShiftW6.applyDust) DeadShiftW6.applyDust();
+    });
+    safe(function () {
+      if (window.DeadShiftDark && DeadShiftDark.apply) DeadShiftDark.apply();
+    });
+    safe(function () {
+      if (window.DeadShiftW12) {
+        DeadShiftW12.evaluate(true);
+        if (window.__dsApplyCosmetics) window.__dsApplyCosmetics();
+      }
+    });
+    safe(function () { resetGame(); refreshStartProgress(); });
+    if (gameState === "hq") safe(renderHQ);
+  }
   function importCode(code) {
     code = String(code || "").trim();
     if (code.indexOf("DS4.") !== 0) throw new Error("Not a DEAD SHIFT save code");
     var payload = JSON.parse(decodeURIComponent(escape(atob(code.slice(4)))));
-    if (!payload || payload.game !== "DEAD SHIFT" || !payload.save)
+    if (!payload || payload.game !== "DEAD SHIFT")
       throw new Error("Save code is damaged");
+    /* QA 1.12.1: validate BEFORE touching anything — a malformed
+       payload must error with the current save fully intact. */
+    var ps = payload.save;
+    if (!ps || typeof ps !== "object" || Array.isArray(ps) ||
+        typeof ps.day !== "number" || !isFinite(ps.day) ||
+        typeof ps.bank !== "number" || !isFinite(ps.bank))
+      throw new Error("Save code is damaged (no valid day/bank) — nothing was changed");
     /* auto backup slot before overwriting anything */
     try { window.localStorage.setItem("deadShiftSaveBackupV1",
       window.localStorage.getItem(SAVE_KEY) || JSON.stringify(save)); } catch (e) {}
-    save = sanitizeSave(payload.save);
-    persistSave();
-    if (payload.settings) {
-      ["sens", "fov", "volume", "musicVol", "reduceMotion", "showPerf"].forEach(function (k) {
-        if (payload.settings[k] !== undefined) settings[k] = payload.settings[k];
-      });
-      if (Array.isArray(payload.settings.seenTips)) settings.seenTips = payload.settings.seenTips;
-      persistSettings(); safe(syncSettingsUI); safe(applyVolumeSettings); safe(applyFov);
+    save = sanitizeSave(ps);
+    /* UV sole source is save.upgrades.uv: an import without it has
+       no UV, and the legacy side key must not resurrect it. */
+    try { window.localStorage.removeItem("deadShiftW11V1"); } catch (e) {}
+    if (payload.settings && typeof payload.settings === "object" &&
+        !Array.isArray(payload.settings)) {
+      sanitizeSettingsInto(payload.settings);
+      persistSettings();
+      safe(syncSettingsUI); safe(applyVolumeSettings); safe(applyFov);
+      if (window.__dsReduceMotionSync) window.__dsReduceMotionSync();
     }
-    if (payload.a11y) { a11y.captions = !!payload.a11y.captions;
+    if (payload.a11y && typeof payload.a11y === "object") {
+      a11y.captions = !!payload.a11y.captions;
       a11y.flashReduce = !!payload.a11y.flashReduce;
-      a11y.shapeDanger = payload.a11y.shapeDanger !== false; persistA11y(); }
-    if (payload.binds) ACTIONS.forEach(function (a) {
-      if (typeof payload.binds[a[0]] === "string") binds[a[0]] = payload.binds[a[0]];
-    }), persistBinds();
-    safe(function () { resetGame(); refreshStartProgress(); });
-    if (gameState === "hq") safe(renderHQ);
+      a11y.shapeDanger = payload.a11y.shapeDanger !== false; persistA11y();
+    }
+    if (payload.binds) { applyBindsSafe(payload.binds); persistBinds(); }
+    afterSaveSwap();
     logEvent("save", "imported day " + save.day);
     return save;
   }
@@ -15961,10 +16361,14 @@ var W4 = (function () {
       "kill the light. Surgeon: smells blood — heal to full. Twin Auditor: peripheral " +
       "vision does not count. Tallyman: counts unbanked loot — carry $125+ and it appraises " +
       "you; drop the pile and it counts that instead. Prisms crack if thrown hard, samples " +
-      "rot, coils are very heavy. UV torch (U) reveals handprints and stencils — still a light.</p>" +
+      "rot, coils are very heavy. UV torch (I) reveals handprints and stencils — still a light.</p>" +
       "<h4>CONTROLS</h4><p>" + ACTIONS.map(function (a) {
         return esc(a[1]) + " <b>" + codeLabel(binds[a[0]]) + "</b>";
       }).join(" · ") + " · Mouse look · Esc pause.</p>" +
+      "<p>Fixed keys (reserved, cannot be rebound): <b>Y</b> throw loot / toss scrap · " +
+      "<b>U</b> friendly shove · <b>I</b> UV torch · <b>B</b> push-to-talk · <b>P</b> pause · " +
+      "<b>L</b> land lever · <b>1–4</b> emotes. If Y is taken by a remap, throw falls back " +
+      "to O, then K.</p>" +
       "<h4>CO-OP</h4><p>Up to 4 miners, room codes, host picks location and day. " +
       "The host's tab is the server — keep it open. Everyone gets paid.</p>";
   }
@@ -15982,6 +16386,7 @@ var W4 = (function () {
   }
   function changelogHTML() {
     return "<h2>CHANGELOG</h2>" +
+      "<h4>WAVE 12 · BUILD 1.12.1 — QA FIX PASS</h4><p>Five-audit bugfix sweep: landing can no longer strand you without controls (drag-look fallback), flash-reduce now steadies every event strobe, save import validates and sanitizes (settings, binds, achievements, cosmetics) and restore swaps with the backup slot, captions queue by priority and show while muted, music stops scheduling silent layers, career/challenge/directive credit is paid-only with personal-share loot, co-op movement/cargo/vault/shove fairness hardened, UV torch moved to <b>I</b> (U is shove), monsters face their heading and recheck hits, the motion sensor only sees moving things, and signal static really garbles the sensor. Still pitch dark, loot still does not glow, dust still Low by default.</p>" +
       "<h4>WAVE 12 · BUILD 1.12.0 — CAREER</h4><p>Daily and weekly crew challenges (seeded, same for every crew, local bests), 54 achievements, a full career record, earn-only cosmetics (suit patterns, cabin decor, titles), Glass Deep prestige, shareable end-of-shift report cards, a perf floor that holds frame rate, and launch polish. Still pitch dark. Loot still does not glow. No accounts, no server leaderboard.</p>" +
       "<h4>WAVE 11 · BUILD 1.11.0 — THE GLASS DEEP</h4><p>A fourth destination: a polar ice mine, Hazard VI, +35% payout and +15% quota — frozen falls, a black-ice lake, the crew still in the walls, and a secret Thaw Pocket. The Tallyman joins the roster: it counts unbanked loot, not people, so drop the pile, bank small, or ping beside it. New salvage — fragile Prisms, very heavy Coils, rotting Samples — plus Dead Air and Cold Chain contracts and a UV torch (U) that reveals handprints and loot stencils. Still pitch dark. Loot still does not glow.</p>" +
       "<h4>WAVE 10 · BUILD 1.10.0 — SOUND</h4><p>Every monster has a voice now — breath, growl, attack, stun, retreat — panned and muffled through walls. Rooms ring like rooms: rock, steel and sterile tile each get their own echo. The Clockwork hums. Your torch clicks, warns, and dies out loud. Music leans in as they close. Captions name the new cues.</p>" +
@@ -16099,11 +16504,19 @@ var W4 = (function () {
       try {
         var backup = window.localStorage.getItem("deadShiftSaveBackupV1");
         if (!backup) { msg("Backup slot is empty."); return; }
-        save = sanitizeSave(JSON.parse(backup));
-        persistSave();
-        safe(function () { resetGame(); refreshStartProgress(); });
-        if (gameState === "hq") safe(renderHQ);
-        msg("Backup restored. Day " + save.day + ", bank $" + save.bank + ".");
+        var parsed = JSON.parse(backup);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
+            typeof parsed.day !== "number" || typeof parsed.bank !== "number")
+          throw new Error("backup slot is damaged — nothing was changed");
+        /* QA 1.12.1: swap, don't overwrite — the current save becomes
+           the new backup, so restore itself is undoable. */
+        var current = JSON.stringify(save);
+        save = sanitizeSave(parsed);
+        try { window.localStorage.setItem("deadShiftSaveBackupV1", current); } catch (e) {}
+        try { window.localStorage.removeItem("deadShiftW11V1"); } catch (e) {}
+        afterSaveSwap();
+        msg("Backup restored (swapped — restore again to undo). Day " +
+          save.day + ", bank $" + save.bank + ".");
       } catch (err) { msg("Restore failed: " + err.message); }
     });
   }
@@ -16156,21 +16569,23 @@ var W4 = (function () {
   }
   applyFlashSetting();
   var SHAPES = [["FOREMAN", "▲"], ["AUDITOR", "■"], ["HUSH", "●"], ["MOTH", "◆"],
-    ["SURGEON", "✚"], ["STATIC", "▦"], ["PAPERWORK", "■"], ["WINGS", "◆"],
-    ["CLICKING", "●"], ["MONITOR", "✚"]];
+    ["SURGEON", "✚"], ["STATIC", "▦"], ["TALLYMAN", "⬟"], ["COINS", "⬟"],
+    ["PAPERWORK", "■"], ["WINGS", "◆"], ["CLICKING", "●"], ["MONITOR", "▦"]];
   function dangerShapeTick() {
     if (!a11y.shapeDanger) return;
     var elx = $("danger");
     if (!elx || !elx.classList.contains("show")) return;
     var text = elx.textContent;
     if (text.indexOf("▲") === 0 || text.indexOf("■") === 0 || text.indexOf("●") === 0 ||
-        text.indexOf("◆") === 0 || text.indexOf("✚") === 0 || text.indexOf("▦") === 0) return;
+        text.indexOf("◆") === 0 || text.indexOf("✚") === 0 || text.indexOf("▦") === 0 ||
+        text.indexOf("⬟") === 0 || text.indexOf("◇") === 0) return;
     for (var i = 0; i < SHAPES.length; i++) {
       if (text.indexOf(SHAPES[i][0]) >= 0) {
         elx.textContent = SHAPES[i][1] + " " + text;
         return;
       }
     }
+    elx.textContent = "◇ " + text;   // generic danger fallback
   }
   function flashTick() {
     if (!a11y.flashReduce) return;
@@ -16217,7 +16632,7 @@ var W4 = (function () {
       roomToneTick();
       dangerShapeTick();
       flashTick();
-      if (captionUntil && now > captionUntil) {
+      if (captionUntil && now > captionUntil && !capQueue.length && !capTimer) {
         captionEl.classList.remove("show"); captionUntil = 0;
       }
       /* long-session guard: cap transient arrays that only grow */
@@ -16590,7 +17005,7 @@ var W5 = (function () {
   }
   function badgeText() {
     if (!save.prestige) return "";
-    var total = (save.prestige.station | 0) + (save.prestige.derelict | 0);
+    var total = (save.prestige.station | 0) + (save.prestige.derelict | 0) + (save.prestige.glass | 0);
     return total > 0 ? "◆ PRESTIGE " + roman(total) : "";
   }
   var baseShiftCfg5 = shiftConfigFor;
@@ -16680,7 +17095,11 @@ var W5 = (function () {
         if (mpIsGuest()) return;
         var mode = btn.getAttribute("data-w5prestige");
         save.prestigeMode = mode;
-        if (mode === "station" || mode === "derelict") save.map = mode;
+        if (mode === "station" || mode === "derelict") {
+          /* prestige and challenge are mutually exclusive */
+          if (window.__dsClearArmedChallenge) window.__dsClearArmedChallenge();
+          save.map = mode;
+        }
         persistSave(); sfx("click");
         if (!mpActive() && gameState !== "playing") resetGame();
         if (mpIsHost()) mpBroadcast({ t: "crew", crew: crewSummary() });
@@ -16742,7 +17161,7 @@ var W5 = (function () {
       ["SEAL STONES", save.seals.filter(Boolean).length + " / 3"],
       ["FIELD NOTES", notes + " / 26"],
       ["BANK", "$" + save.bank],
-      ["PRESTIGE", ((save.prestige.station | 0) + (save.prestige.derelict | 0)) + " cleared"]
+      ["PRESTIGE", ((save.prestige.station | 0) + (save.prestige.derelict | 0) + (save.prestige.glass | 0)) + " cleared"]
     ];
     var head = "";
     if (won && shiftCfg.campaign && shiftCfg.campaign.finale) {
@@ -16750,7 +17169,7 @@ var W5 = (function () {
         '<div>Prestige contracts are now open at HQ: endless Station + Derelict runs, full rosters, rising tiers.</div>';
     } else if (won && sel.mode !== "off") {
       head = '<div class="w5-badge">' + esc(badgeText() || "◆ PRESTIGE") + '</div>' +
-        '<div>' + (sel.mode === "station" ? "Station" : "Derelict") + ' Prestige ' + roman(sel.tier) +
+        '<div>' + (sel.mode === "station" ? "Station" : sel.mode === "glass" ? "Glass Deep" : "Derelict") + ' Prestige ' + roman(sel.tier) +
         ' cleared. Next tier is already on the board.</div>';
     }
     return '<div class="w5-stats">' + head +
@@ -16768,7 +17187,7 @@ var W5 = (function () {
         save.xp = (save.xp || 0) + 40 + Math.min(60, sel.tier * 10);
         persistSave();
         setTimeout(function () {
-          toast("◆ PRESTIGE " + roman((save.prestige.station | 0) + (save.prestige.derelict | 0)) +
+          toast("◆ PRESTIGE " + roman((save.prestige.station | 0) + (save.prestige.derelict | 0) + (save.prestige.glass | 0)) +
             " — BADGE UPDATED", 4600);
           rumble(0.5, 220);
         }, 1400);
@@ -16873,12 +17292,12 @@ var W5 = (function () {
     var crew = mpActive() ? connectedCrew().filter(function (e) { return !e.isLocal; }) : [];
     var html = '<div class="hq-section">— VOICE —</div>' +
       '<div class="w5-voice-row"><label>Crew voice volume</label>' +
-      '<input type="range" class="w5-voice-master" min="0" max="150" value="' + Math.round(voicePrefs.master * 100) + '">' +
+      '<input type="range" class="w5-voice-master" aria-label="Voice master volume" min="0" max="150" value="' + Math.round(voicePrefs.master * 100) + '">' +
       '<span class="w5-voice-master-val">' + Math.round(voicePrefs.master * 100) + '%</span></div>';
     if (crew.length) {
       html += crew.map(function (e) {
         return '<div class="w5-voice-row"><label>' + esc(e.name) + '</label>' +
-          '<input type="range" class="w5-voice-user" data-name="' + esc(e.name) + '" min="0" max="150" value="' +
+          '<input type="range" class="w5-voice-user" aria-label="Player voice volume" data-name="' + esc(e.name) + '" min="0" max="150" value="' +
           Math.round(userVol(e.name) * 100) + '"><span>' + Math.round(userVol(e.name) * 100) + '%</span></div>';
       }).join("");
     } else {
@@ -16967,10 +17386,10 @@ var W5 = (function () {
     host.innerHTML =
       '<div class="sp-title">— GAMEPAD —</div>' +
       '<div class="setting-row"><label>Pad look sensitivity</label>' +
-      '<input type="range" id="w5-pad-sens" min="40" max="220" value="' + Math.round(padPrefs.sens * 100) + '">' +
+      '<input type="range" id="w5-pad-sens" aria-label="Gamepad sensitivity" min="40" max="220" value="' + Math.round(padPrefs.sens * 100) + '">' +
       '<span class="val" id="w5-pad-sens-val">' + padPrefs.sens.toFixed(1) + '×</span></div>' +
       '<div class="setting-row"><label>Stick deadzone</label>' +
-      '<input type="range" id="w5-pad-dz" min="5" max="35" value="' + Math.round(padPrefs.deadzone * 100) + '">' +
+      '<input type="range" id="w5-pad-dz" aria-label="Gamepad deadzone" min="5" max="35" value="' + Math.round(padPrefs.deadzone * 100) + '">' +
       '<span class="val" id="w5-pad-dz-val">' + Math.round(padPrefs.deadzone * 100) + '%</span></div>' +
       '<div class="setting-row"><label>Invert pad Y</label>' +
       '<button type="button" class="setting-toggle" id="w5-pad-invert">' + (padPrefs.invertY ? "ON" : "OFF") + '</button></div>' +
@@ -17093,6 +17512,8 @@ var DeadShiftW6 = (function () {
 
   /* ---------- dust control (world motes; beam/player dust read the
      same setting in their own tick code) ---------- */
+  /* Dust budget (locked Low): world motes 140 here + player dust 90
+     (W1) + beam motes 70 (X) = 300 total at Low. Do not raise. */
   var DUST = { off: { n: 0, op: 0 }, low: { n: 140, op: 0.10 }, high: { n: 380, op: 0.22 } };
   function applyDust() {
     safe(function () {
@@ -17185,17 +17606,18 @@ var DeadShiftW6 = (function () {
     var cfg = baseShiftCfg6(day, crewSize);
     var dir = directiveFor();
     cfg.directive = { id: dir.id, name: dir.name, desc: dir.desc,
-                      bonus: 150 + 25 * (cfg.day || day || 1) };
+                      bonus: 150 + 25 * Math.min(30, cfg.day || day || 1) };
     return cfg;
   };
   function currentDirective() {
     var d = shiftCfg && shiftCfg.directive;
     if (d && d.id) {
       for (var i = 0; i < DIRECTIVES.length; i++)
-        if (DIRECTIVES[i].id === d.id) return { def: DIRECTIVES[i], bonus: d.bonus || 175 };
+        if (DIRECTIVES[i].id === d.id)
+          return { def: DIRECTIVES[i], bonus: Math.min(900, d.bonus || 175) };
     }
     var def = directiveFor();
-    return { def: def, bonus: 150 + 25 * (save.day || 1) };
+    return { def: def, bonus: 150 + 25 * Math.min(30, save.day || 1) };
   }
 
   /* ---------- HQ: directive card + trophy shelf ---------- */
@@ -17203,14 +17625,15 @@ var DeadShiftW6 = (function () {
     var seals = save.seals || [false, false, false];
     var notes = (save.notes || []).length + (save.stationNotes || []).length +
                 (save.derelictNotes || []).length + (save.glassNotes || []).length;
-    var prest = save.prestige || { station: 0, derelict: 0, badge: "" };
+    var prest = save.prestige || { station: 0, derelict: 0, glass: 0, badge: "" };
     var items = [
       ["◆", "Seal Stones", seals.filter(Boolean).length + " / 3"],
       ["✚", "Field notes", notes + " / 26"],
       ["★", "Career level", window.DeadShiftW2 ? window.DeadShiftW2.level() : 1],
       ["⬢", "Extractions", (save.career && save.career.extractions) || 0],
       ["◆", "Station prestige", prest.station || 0],
-      ["◆", "Derelict prestige", prest.derelict || 0]
+      ["◆", "Derelict prestige", prest.derelict || 0],
+      ["◆", "Glass Deep prestige", prest.glass || 0]
     ];
     if (save.ended) items.push(["☠", "The Heart", "STILLED"]);
     if (prest.badge) items.push(["◆", "Badge", esc(prest.badge)]);
@@ -17271,13 +17694,17 @@ var DeadShiftW6 = (function () {
       var o = audioCtx.createOscillator(); o.type = type;
       o.frequency.setValueAtTime(freq, t);
       if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(24, slide), t + dur);
-      o.connect(filter); o.start(t); o.stop(t + dur + 0.02);
+      o.connect(filter);
+      o.onended = function () { try { o.disconnect(); } catch (e) {} };
+      o.start(t); o.stop(t + dur + 0.02);
     }
     function noise(dur, freq, type) {
       ensureNoiseBuffer();
       var src = audioCtx.createBufferSource(); src.buffer = noiseBuffer; src.loop = true;
       var f2 = audioCtx.createBiquadFilter(); f2.type = type || "bandpass"; f2.frequency.value = freq;
-      src.connect(f2); f2.connect(filter); src.start(t); src.stop(t + dur + 0.02);
+      src.connect(f2); f2.connect(filter);
+      src.onended = function () { try { src.disconnect(); f2.disconnect(); } catch (e) {} };
+      src.start(t); src.stop(t + dur + 0.02);
     }
     if (kind === "foreman") { tone(laptop ? 96 : 68, "sawtooth", 0.45, 50); noise(0.3, 300, "lowpass"); }
     else if (kind === "auditor" || kind === "twin") { noise(0.4, 2800); tone(1150, "sine", 0.4, 760); }
@@ -17396,7 +17823,8 @@ var DeadShiftW6 = (function () {
         spatialTick(now);
         animTick(now, dt);
       }
-      if (gameState === "won" && !wasWon && !dirState.paid) {
+      if (gameState === "won" && !wasWon && !dirState.paid &&
+          window.__dsLastPaid === true) {   // left behind = no directive pay
         var c2 = currentDirective();
         if (c2.def.test(dirState)) {
           dirState.paid = true;
@@ -17828,9 +18256,9 @@ var W7 = (function () {
       (guest ? "The host picks the destination. Click a planet to vote — your pick shows on the crew board."
              : "Pick where the Clockwork lands. The planet outside the window is your destination.") +
       (finalePending() ? '<br>⚠ Finale pending: the last shift runs in <b>THE QUARRY</b> whatever is picked.' : '') +
-      (sel === "glass" && typeof mp !== "undefined" && mp.crew &&
+      (sel !== "quarry" && typeof mp !== "undefined" && mp.crew &&
         mp.crew.some(function (e) { return !e.isLocal && e._w11old; })
-        ? '<br><span style="color:#ffb52e">⚠ A crew member is on an OLD BUILD — the Glass Deep will not sync for them (Quarry geometry, no Tallyman). Have them refresh, or pick another destination.</span>' : '') +
+        ? '<br><span style="color:#ffb52e">⚠ A crew member is on an OLD BUILD — this destination will not sync for them (Quarry geometry, no new monsters/loot). Have them refresh, or pick the Quarry.</span>' : '') +
       '</div><div class="dest-row">';
     Object.keys(DEST).forEach(function (id) {
       var d = DEST[id];
@@ -17924,6 +18352,7 @@ var W7 = (function () {
 
   /* ---------------- enter / exit ---------------- */
   function captureMouse() {
+    if (lookMode === "drag") return;   // drag-look chosen: never re-capture
     if (isTouch) { lookMode = "touch"; return; }
     if (lockBlocked) { lookMode = "drag"; return; }
     if (document.pointerLockElement === canvas) { lookMode = "lock"; return; }
@@ -18152,13 +18581,13 @@ var W7 = (function () {
     }
     /* Wave 11 mixed-version guard: old-build guests fall back to Quarry
        geometry on the Glass Deep — make the host confirm, never surprise. */
-    if (destId() === "glass" && !finalePending() && mpActive() &&
+    if (destId() !== "quarry" && !finalePending() && mpActive() &&
         typeof mp !== "undefined" && mp.crew &&
         mp.crew.some(function (e) { return !e.isLocal && e._w11old; }) &&
         performance.now() - (ship.w11Arm || 0) > 8000) {
       ship.w11Arm = performance.now();
       sfx("alarm");
-      toast("⚠ OLD-BUILD GUEST ABOARD — THE GLASS DEEP WILL NOT SYNC FOR THEM. PRESS L AGAIN TO LAND ANYWAY", 5000);
+      toast("⚠ OLD-BUILD GUEST ABOARD — THIS DESTINATION WILL NOT SYNC FOR THEM. PRESS L AGAIN TO LAND ANYWAY", 5000);
       return;
     }
     window.__w11GlassOkUntil = Date.now() + 10000;
@@ -18186,8 +18615,10 @@ var W7 = (function () {
           resetGame();
           if (isTouch) beginPlay("touch");
           else if (document.pointerLockElement === canvas) beginPlay("lock");
-          else if (lookMode === "drag") beginPlay("drag");
-          else requestLock(false);
+          /* QA 1.12.1: never requestLock here — a rejected/timed-out lock
+             after landing stranded the player with no UI. Drag-look is
+             always playable; capture can be retried from pause. */
+          else beginPlay(lookMode === "pad" ? "pad" : "drag");
         }
       });
     }, 1500);
@@ -18223,6 +18654,7 @@ var W7 = (function () {
   hostHandleGuestMessage = function (entry, msg) {
     if (msg && msg.t === "ship") {
       entry.lastHeard = performance.now();
+      if (mp.state === "shift") return;   // ship presence is pre-shift only
       var x = Number(msg.x), z = Number(msg.z);
       if (isFinite(x) && isFinite(z) &&
           Math.abs(x - OX) < 12 && Math.abs(z - OZ) < 10) {
@@ -18239,6 +18671,7 @@ var W7 = (function () {
   guestHandleMessage = function (msg) {
     if (msg && msg.t === "shipCrew") {
       mp.lastHeardFromHost = performance.now();
+      if (mp.state === "shift") return;
       if (DEST[msg.map] && msg.map !== mp.hostMap) {
         mp.hostMap = msg.map; setPlanet(msg.map);
         if (ship.active) toast("DESTINATION: " + DEST[msg.map].name, 2400);
@@ -18253,7 +18686,10 @@ var W7 = (function () {
       if (ship.active) { refreshShipHUD(); if (ship.panel === "dest") renderDest(); }
       return;
     }
-    if (msg && msg.t === "shipLand") { guestLanding(msg.map); return; }
+    if (msg && msg.t === "shipLand") {
+      if (mp.state !== "shift") guestLanding(msg.map);
+      return;
+    }
     baseGuestMsg(msg);
   };
   /* guest drop-in: if we were aboard + locked/dragging, skip the
@@ -18273,6 +18709,11 @@ var W7 = (function () {
   };
 
   /* ---------------- flow wraps ---------------- */
+  var baseBeginPlay7 = beginPlay;
+  beginPlay = function (mode) {
+    ship.landing = 0; ship.landArm = 0;
+    baseBeginPlay7(mode);
+  };
   var baseEnterLobby = enterLobby;
   enterLobby = function () {
     baseEnterLobby();                 // state/heartbeat/render as before
@@ -19726,6 +20167,7 @@ var W8MON = (function () {
   function elapsed() { return typeof missionElapsed === "function" ? missionElapsed() : 0; }
   function padPos() { return (typeof PAD !== "undefined" && PAD) ? PAD : null; }
   function reduceMotionOn() {
+    if (window.motionReduced) return window.motionReduced();
     return !!((settings && settings.reduceMotion) ||
       (typeof reduceMotion !== "undefined" && reduceMotion));
   }
@@ -19839,7 +20281,8 @@ var W8MON = (function () {
       return !!(raw && raw.captions);
     } catch (e) { return false; }
   }
-  function caption(text, ms) {
+  function caption(text, ms, prio) {
+    if (window.__dsCaption) { window.__dsCaption(text, ms || 2400, prio); return; }
     if (!captionsOn()) return;
     var elx = document.getElementById("w4-captions");
     if (!elx) return;
@@ -19882,7 +20325,9 @@ var W8MON = (function () {
         if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, slide), t + dur);
         g.gain.setValueAtTime(gain * vol, t);
         g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-        o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.02);
+        o.connect(g); g.connect(dest);
+        o.onended = function () { try { o.disconnect(); g.disconnect(); } catch (e) {} };
+        o.start(t); o.stop(t + dur + 0.02);
       });
     }
     function noise(dur, freq, gain, type, delay) {
@@ -19917,7 +20362,9 @@ var W8MON = (function () {
   };
   function playCue(id, x, z, volScale, withCaption) {
     var heard = voice(x, z, id, volScale);
-    if (heard && withCaption !== false)
+    /* caption even when muted / no audioCtx: distance is the gate */
+    if (withCaption !== false && CUE_CAPTION[id] &&
+        dist(x, z, player.pos.x, player.pos.z) < 24)
       caption(CUE_CAPTION[id] + " — " + bearing(x, z) + "]", 2400);
     return heard;
   }
@@ -20763,7 +21210,7 @@ var W8PHYS = (function () {
     if (binds && typeof binds.throwLoot === "string" && binds.throwLoot) return binds.throwLoot;
     var taken = {};
     if (binds) Object.keys(binds).forEach(function (k) { taken[binds[k]] = true; });
-    var cand = [physCfg().throwKey, "KeyU", "KeyI", "KeyO", "KeyK", "KeyL"];
+    var cand = [physCfg().throwKey, "KeyO", "KeyK"];   // never U (shove) / I (UV) / L (land)
     for (var i = 0; i < cand.length; i++) if (!taken[cand[i]]) return cand[i];
     return "KeyY";
   }
@@ -20932,6 +21379,7 @@ var W8PHYS = (function () {
     var cs = cargoOf(item);
     cs.holders.forEach(function (id) {
       var e = entryById(id);
+      if (e) e._cargoMode = null;
       if (e && e.carryingId === item.id) e.carryingId = null;
       if (id === myId() && carrying === item) {
         carrying = null; safe(function () { showCarriedVisual(); refreshHUD(); });
@@ -20945,7 +21393,12 @@ var W8PHYS = (function () {
      the normal pad bank — dedupe here covers every path) */
   var baseApplyBank = applyBank;
   applyBank = function (items, whoName) {
-    var fresh = (items || []).filter(function (it) { return it && it.state !== "banked"; });
+    var seenBank = {};
+    var fresh = (items || []).filter(function (it) {
+      if (!it || it.state === "banked" || seenBank[it.id]) return false;
+      seenBank[it.id] = true;   // same object twice in one call banks once
+      return true;
+    });
     if (!fresh.length) return 0;
     fresh.forEach(function (it) {
       delete phys[it.id];
@@ -20959,6 +21412,7 @@ var W8PHYS = (function () {
     var value = item.value;
     var x = item.group.position.x, z = item.group.position.z;
     delete phys[item.id];
+    window.__dsLastBankerId = byId || null;   // relay banker at bank time
     applyBank([item], null);
     announce("bank", { id: item.id, value: value, x: r2(x), z: r2(z), byId: byId || null,
       cargo: isCargo(item) });
@@ -21018,8 +21472,11 @@ var W8PHYS = (function () {
     item._w8impact = impact;
     announce("land", { id: item.id, byId: st.fromId, x: r2(pos.x), z: r2(pos.z),
       heavy: heavy, impact: r2(impact) });
-    if (isFragile(item) && impact > 3.4) {
-      var pCrack = clamp((impact - 3.2) / 5, 0, item.type === "idol" ? 0.65 : 0.8);
+    /* tap throw is a safe toss: no crack below 0.35 charge, and
+       crack odds scale with charge above that (QA 1.12.1) */
+    if (isFragile(item) && impact > 3.4 && (st.charge || 0) >= 0.35) {
+      var pCrack = clamp((impact - 3.2) / 5, 0, item.type === "idol" ? 0.65 : 0.8) *
+        clamp(((st.charge || 0) - 0.15) / 0.5, 0, 1);
       if (Math.random() < pCrack) {
         var lossFrac = cracked[item.id] ? 0.15 : physCfg().fragileLoss;
         item.value = Math.max(10, Math.round(item.value * (1 - lossFrac) / 5) * 5);
@@ -21203,10 +21660,14 @@ var W8PHYS = (function () {
     setEntryCarry(entry, item);
     if (cs.holders.length >= 2) {
       cs.mode = "carry2"; cs.sepT = 0;
+      cs.holders.forEach(function (id) {
+        var he = entryById(id); if (he) he._cargoMode = "carry2";
+      });
       announce("cargo", cargoMsg(item, cs,
         "CARGO CRATE LIFTED — TWO-PERSON CARRY ($" + item.value + "). STAY TOGETHER; E DROPS IT FOR BOTH"));
     } else {
       cs.mode = "drag";
+      entry._cargoMode = "drag";
       announce("cargo", cargoMsg(item, cs, mpOn()
         ? "DRAGGING THE CARGO CRATE ($" + item.value + ") — SLOW + LOUD. A TEAMMATE CAN GRAB THE OTHER END (E)"
         : "DRAGGING THE CARGO CRATE ($" + item.value + ") — SLOW + LOUD. E TO RELEASE"));
@@ -21258,8 +21719,21 @@ var W8PHYS = (function () {
           if (cs.sepT > 0.6) { dropCargo(item, "CARGO CRATE DROPPED — CARRIERS TOO FAR APART"); return; }
         } else cs.sepT = Math.max(0, cs.sepT - dt * 2);
         var mx = (a.pos.x + b.pos.x) / 2, mz = (a.pos.z + b.pos.z) / 2;
-        pos.x += (mx - pos.x) * Math.min(1, dt * 10);
-        pos.z += (mz - pos.z) * Math.min(1, dt * 10);
+        var nx2 = pos.x + (mx - pos.x) * Math.min(1, dt * 10);
+        var nz2 = pos.z + (mz - pos.z) * Math.min(1, dt * 10);
+        if (typeof collidesAt === "function" && collidesAt(nx2, nz2, 0.45)) {
+          /* crate would clip geometry: hold at last clear spot, and
+             drop it if the carriers keep forcing it into the wall */
+          cs.blockT = (cs.blockT || 0) + dt;
+          if (cs.blockT > 0.6) {
+            cs.blockT = 0;
+            dropCargo(item, "CARGO CRATE DROPPED — JAMMED AGAINST THE WALL");
+            return;
+          }
+        } else {
+          cs.blockT = 0;
+          pos.x = nx2; pos.z = nz2;
+        }
         pos.y = 0.55 + Math.abs(Math.sin(nowMs() * 0.006)) * 0.04;
         cs.yaw = Math.atan2(b.pos.x - a.pos.x, b.pos.z - a.pos.z);
         item.group.rotation.set(0, cs.yaw + Math.PI / 2, Math.sin(nowMs() * 0.006) * 0.03);
@@ -21272,8 +21746,11 @@ var W8PHYS = (function () {
           if (collidesAt(tx, tz, 0.45)) { tx = pos.x; tz = pos.z; }
         }
         var ox = pos.x, oz = pos.z;
-        pos.x += (tx - pos.x) * Math.min(1, dt * 7);
-        pos.z += (tz - pos.z) * Math.min(1, dt * 7);
+        var dxn = pos.x + (tx - pos.x) * Math.min(1, dt * 7);
+        var dzn = pos.z + (tz - pos.z) * Math.min(1, dt * 7);
+        if (!(typeof collidesAt === "function" && collidesAt(dxn, dzn, 0.45))) {
+          pos.x = dxn; pos.z = dzn;
+        }   // else hold: drag lerp never clips through geometry
         pos.y = 0;
         cs.yaw = e.yaw || 0;
         item.group.rotation.set(0.16, cs.yaw, 0.05);      // nose-down scrape tilt
@@ -21508,7 +21985,9 @@ var W8PHYS = (function () {
         items: Object.keys(phys).map(function (id) {
           var item = itemById(Number(id)), st = phys[id], p = item.group.position;
           return [item.id, r2(p.x), r2(p.y), r2(p.z), r2(st.vx), r2(st.vy), r2(st.vz),
-            st.mode, r2(item.group.rotation.x), st.fromId || null];
+            st.mode, r2(item.group.rotation.x), st.fromId || null,
+            r2(st.settleT || 0), r2(st.age || 0), r2(st.charge || 0),
+            st.landed ? 1 : 0, st.bounces || 0];
         }),
         cargo: cargoItems.map(function (item) {
           var cs = cargoOf(item), p = item.group.position;
@@ -21517,7 +21996,8 @@ var W8PHYS = (function () {
         vals: Object.keys(cracked).map(function (id) {
           var item = itemById(Number(id));
           return [item.id, item.value];
-        })
+        }),
+        cracked: Object.keys(cracked).map(function (id) { return Number(id); })
     };
   }
   var baseSnapshot = hostBuildSnapshot;
@@ -21533,8 +22013,23 @@ var W8PHYS = (function () {
     if (!data) return;
       (data.vals || []).forEach(function (rec) {
         var item = itemById(rec[0]);
-        if (item && item.value !== rec[1]) { item.value = rec[1]; cracked[item.id] = true; showCrack(item); }
+        if (item && item.value !== rec[1]) item.value = rec[1];
       });
+      if (Array.isArray(data.cracked)) {
+        /* explicit cracked list is the authority (QA 1.12.1) */
+        var crackSet = {};
+        data.cracked.forEach(function (id) { crackSet[id] = true; });
+        Object.keys(cracked).forEach(function (id) {
+          if (!crackSet[id]) {
+            delete cracked[id];
+            var it0 = itemById(Number(id)); if (it0) hideCrack(it0);
+          }
+        });
+        data.cracked.forEach(function (id) {
+          var it1 = itemById(id);
+          if (it1 && !cracked[id]) { cracked[id] = true; showCrack(it1); }
+        });
+      }
       var seen = {};
       (data.items || []).forEach(function (rec) {
         var item = itemById(rec[0]);
@@ -21544,10 +22039,19 @@ var W8PHYS = (function () {
         item.group.visible = true;
         item.group.position.set(rec[1], rec[2], rec[3]);
         item.group.rotation.x = rec[8] || 0;
-        phys[item.id] = { mode: rec[7] || "fly", guest: true, fromId: rec[9] || null,
-          fromAt: phys[item.id] ? phys[item.id].fromAt : nowMs(), charge: 0,
+        var prevSt = phys[item.id];
+        var mode = rec[7] || "fly";
+        phys[item.id] = { mode: mode, guest: true, fromId: rec[9] || null,
+          fromAt: prevSt ? prevSt.fromAt : nowMs(),
+          charge: rec[12] !== undefined ? rec[12] : (prevSt ? prevSt.charge : 0),
           vx: rec[4] || 0, vy: rec[5] || 0, vz: rec[6] || 0,
-          spinX: 5, spinZ: 0, bounces: 0, landed: rec[7] !== "fly", settleT: 0 };
+          spinX: prevSt ? prevSt.spinX : 5, spinZ: prevSt ? prevSt.spinZ : 0,
+          bounces: rec[14] !== undefined ? rec[14] : (prevSt ? prevSt.bounces : 0),
+          landed: rec[13] !== undefined ? !!rec[13] : mode !== "fly",
+          /* merge: preserve local settle/age while mode is unchanged */
+          settleT: prevSt && prevSt.mode === mode ? prevSt.settleT
+            : (rec[10] || 0),
+          age: prevSt && prevSt.mode === mode ? prevSt.age : (rec[11] || 0) };
       });
       Object.keys(phys).forEach(function (id) {
         if (!seen[id]) {
@@ -22095,7 +22599,8 @@ var W8EVT = (function () {
           .replace(/PAD LOCKED/g, "PAD ICE-LOCKED")
           .replace(/GAS LEAK/g, "THERMAL VENT OVERPRESSURE")
           .replace(/SIGNAL INTERFERENCE/g, "WHITEOUT STATIC")
-          .replace(/SIGNAL STATIC/g, "WHITEOUT STATIC");
+          .replace(/SIGNAL STATIC/g, "WHITEOUT STATIC")
+          .replace(/MELTWATER (<b>)?MELTWATER/g, "MELTWATER $1");
       };
     });
   });
@@ -22398,6 +22903,7 @@ var W8EVT = (function () {
     return out;
   }
   function applyBlackout(zoneId, flicker) {
+    if (flashReduceOn) flicker = false;   // steady dim, never strobe
     var z = ZONES[zoneId];
     if (!darkened.length) {
       collectZoneLights(zoneId).forEach(function (l) {
@@ -22470,11 +22976,26 @@ var W8EVT = (function () {
   };
   function repathMonsters() {
     safe(function () {
-      monster.repathTimer = 0;
+      monster.repathTimer = 0; monster.path = monster.path || [];
       if (typeof auditor !== "undefined" && auditor) auditor.repathTimer = 0;
       if (X && X.beasts) X.beasts.forEach(function (b) {
         if (b.active && b.goal) b.path = findPath(b.pos.x, b.pos.z, b.goal.x, b.goal.z);
       });
+      var w2 = window.DeadShiftW2;
+      if (w2 && w2.twin) { w2.twin.path = []; w2.twin.repathAt = 0; }
+      var w3 = window.DeadShiftW3;
+      if (w3) [w3.surgeon, w3.static].forEach(function (b) {
+        if (b) { b.path = []; b.repathAt = 0; }
+      });
+      var w11 = window.DeadShiftW11MON;
+      if (w11 && w11.tallyman) { w11.tallyman.path = []; w11.tallyman.repathAt = 0; }
+      var w8 = window.DeadShiftW8MON;
+      if (w8 && w8._test && w8._test.roster) {
+        (w8._test.roster() || []).forEach(function (b) {
+          if (b && b.path) b.path = [];
+          if (b && b.repathAt !== undefined) b.repathAt = 0;
+        });
+      }
     });
   }
 
@@ -22771,7 +23292,7 @@ var W8EVT = (function () {
       if (msg.kind === "w8evt-dig") {
         if (curActive("cavein")) {
           var site = caveSite(S.cur.site);
-          if (Math.hypot(tileX(site.c) - entry.pos.x, tileZ(site.r) - entry.pos.z) < 4.2)
+          if (digFacing(entry.pos.x, entry.pos.z, entry.yaw || 0, site))
             S.digHolds[entry.id] = performance.now() + 450;
         }
         return;
@@ -22879,10 +23400,11 @@ var W8EVT = (function () {
     var c = S.cur;
     if (!c || gameState !== "playing") { banner.style.display = "none"; return; }
     var remain = c.phase === "warning" ? c.activeAt - now : c.endsAt - now;
+    /* banner = short name + countdown; the objective line carries
+       the instruction (no duplicated full text, QA 1.12.1) */
     banner.textContent = (c.phase === "warning"
-      ? META[c.id].warn(c) + " (" + Math.max(0, Math.ceil(remain)) + "s)"
-      : META[c.id].objective(c).replace(/<[^>]+>/g, "") +
-        " · " + Math.max(0, Math.ceil(remain)) + "s");
+      ? "⚠ " + eventName(c.id) + " INCOMING — " + Math.max(0, Math.ceil(remain)) + "s"
+      : eventName(c.id) + " — " + Math.max(0, Math.ceil(remain)) + "s");
     banner.style.display = "block";
   }
   function tickLocalEffects(now, wallNow) {
@@ -22938,11 +23460,13 @@ var W8EVT = (function () {
               Math.hypot(o.position.x - z.x, o.position.z - z.z) < 11 &&
               Math.hypot(o.position.x - PAD.x, o.position.z - PAD.z) >= 5 &&
               darkened.every(function (e) { return e.light !== o; })) {
+            /* record originals first so clearBlackout can restore */
+            darkened.push({ light: o, intensity: o.intensity, color: o.color.getHex() });
             o.intensity = Math.min(o.intensity, 1.2);
             o.color.setHex(0xff2a18);
           }
         });
-        emergencyLight.intensity = 5 + Math.sin(wallNow * 0.004) * 1.2;
+        emergencyLight.intensity = flashReduceOn ? 5 : 5 + Math.sin(wallNow * 0.004) * 1.2;
       }
     } else if (c.id === "flood" && c.phase === "active") {
       var t = now - c.activeAt, remain = c.endsAt - now;
@@ -22950,7 +23474,7 @@ var W8EVT = (function () {
       water.position.y = 0.03 + level * 0.4;
       waterMat.opacity = 0.55 + level * 0.28;
     } else if (c.id === "alarm" && c.phase === "active") {
-      klaxonLight.intensity = 10 + Math.max(0, Math.sin(wallNow * 0.009)) * 22;
+      klaxonLight.intensity = flashReduceOn ? 16 : 10 + Math.max(0, Math.sin(wallNow * 0.009)) * 22;
       if (audioCtx && wallNow > S.lastKlaxon + 2000) {
         S.lastKlaxon = wallNow;
         var v = volAt(PROPS.alarm.x, PROPS.alarm.z, 42);
@@ -22961,7 +23485,7 @@ var W8EVT = (function () {
       }
     } else if (c.id === "locked" && c.phase === "active") {
       lockSign.rotation.y = Math.atan2(player.pos.x - PAD.x, player.pos.z - PAD.z);
-      lockRing.material.emissiveIntensity = 1.4 + Math.sin(wallNow * 0.006) * 0.7;
+      lockRing.material.emissiveIntensity = flashReduceOn ? 1.4 : 1.4 + Math.sin(wallNow * 0.006) * 0.7;
       extractProgress = 0;   // bar never fills while interlocked
     } else if (c.id === "gas" && c.phase === "active") {
       gasSprites.forEach(function (g) {
@@ -22977,11 +23501,17 @@ var W8EVT = (function () {
         noiseBurst(1.1, 5200, 0.03 + volAt(PROPS.valve.x, PROPS.valve.z, 30) * 0.07, "highpass");
       }
     } else if (c.id === "signal" && c.phase === "active") {
-      staticEl.style.opacity = String(0.25 + Math.random() * 0.5);
-      staticEl.style.backgroundPosition =
-        Math.floor(Math.random() * 180) + "px " + Math.floor(Math.random() * 180) + "px";
-      var sensorHud = $("w2-sensor");
-      if (sensorHud) sensorHud.style.opacity = String(0.25 + Math.random() * 0.6);
+      if (flashReduceOn) {
+        staticEl.style.opacity = "0.35";
+        var sensorHudR = $("w2-sensor");
+        if (sensorHudR) sensorHudR.style.opacity = "0.55";
+      } else {
+        staticEl.style.opacity = String(0.25 + Math.random() * 0.5);
+        staticEl.style.backgroundPosition =
+          Math.floor(Math.random() * 180) + "px " + Math.floor(Math.random() * 180) + "px";
+        var sensorHud = $("w2-sensor");
+        if (sensorHud) sensorHud.style.opacity = String(0.25 + Math.random() * 0.6);
+      }
       if (audioCtx && wallNow > S.lastStatic + 2600) {
         S.lastStatic = wallNow;
         noiseBurst(0.5, 4200, 0.07, "highpass");
@@ -23011,7 +23541,7 @@ var W8EVT = (function () {
       var site = caveSite(c.site);
       var diggers = 0;
       if (keys["KeyE"] && !carrying && !localDowned && !localDead &&
-          Math.hypot(tileX(site.c) - player.pos.x, tileZ(site.r) - player.pos.z) < 4.2)
+          digFacing(player.pos.x, player.pos.z, player.yaw, site))
         diggers++;
       Object.keys(S.digHolds).forEach(function (id) {
         if (S.digHolds[id] > wallNow) diggers++;
@@ -23055,12 +23585,23 @@ var W8EVT = (function () {
     }
     if (now >= c.endsAt) resolve(c.id === "cavein" ? "settle" : "timer");
   }
+  function digFacing(x, z, yaw, site) {
+    var sx = tileX(site.c), sz = tileZ(site.r);
+    var dx = sx - x, dz = sz - z, d = Math.hypot(dx, dz);
+    if (d > 4.2) return false;
+    if (d > 0.9) {
+      var fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      if ((dx * fx + dz * fz) / d <= 0.2) return false;
+      if (!hasLOS(x, z, sx, sz)) return false;
+    }
+    return true;
+  }
   function guestTick(wallNow) {
     if (!mpIsGuest()) return;
     /* hold-E dig: stream hold requests while held near the rubble */
     if (curActive("cavein") && keys["KeyE"] && !carrying && !localDowned && !localDead) {
       var site = caveSite(S.cur.site);
-      if (Math.hypot(tileX(site.c) - player.pos.x, tileZ(site.r) - player.pos.z) < 4.2)
+      if (digFacing(player.pos.x, player.pos.z, player.yaw, site))
         mpSendToHost({ t: "req", kind: "w8evt-dig" });
     }
   }
@@ -23068,6 +23609,7 @@ var W8EVT = (function () {
     safe(function () {
       if (gameState !== "playing") { banner.style.display = "none"; return; }
       var now = missionElapsed(), wallNow = performance.now();
+      window.__dsSignalActive = curActive("signal");
       hostTick(now, wallNow);
       S.lastTickAt = now;
       guestTick(wallNow);
@@ -23390,7 +23932,7 @@ var W8MP = (function () {
       var v = vis.switches[id]; if (!v) return;
       var armed = (id === "a" ? S.vault.aUntil : S.vault.bUntil) > t;
       var on = S.vault.open || armed;
-      var pulse = armed && !S.vault.open ? 1.4 + Math.sin(t * 0.012) * 0.9 : on ? 2.0 : 1.2;
+      var pulse = armed && !S.vault.open ? (flashReduceOn ? 1.4 : 1.4 + Math.sin(t * 0.012) * 0.9) : on ? 2.0 : 1.2;
       v.lampMat.color.setHex(on ? 0x2effa8 : 0xff5a3c);
       v.lampMat.emissive.setHex(on ? 0x12d97e : 0xff3c1e);
       v.lampMat.emissiveIntensity = pulse;
@@ -23457,7 +23999,7 @@ var W8MP = (function () {
              " in <b>" + remain + "s</b><br>";
     }
     return "⚙ Crew vault: switches <b>A west</b> + <b>B east</b> within " +
-           (livingCount() <= 1 ? cfg.windowSolo : cfg.windowCrew) + "s<br>";
+           (crewCount() <= 1 ? cfg.windowSolo : cfg.windowCrew) + "s<br>";
   }
   function hudUpdate(force) {
     if (!hudEl) return;
@@ -23538,9 +24080,20 @@ var W8MP = (function () {
       if (entry.isLocal) toast("🔓 VAULT ALREADY OPEN — CACHE IS BY THE PAD", 2400);
       return true;
     }
+    if (entry.carryingId !== null && entry.carryingId !== undefined) {
+      if (entry.isLocal) toast("👐 HANDS FULL — DROP THE LOOT TO THROW THE SWITCH", 2200);
+      return true;
+    }
     var t = nowMs();
     var otherUntil = id === "a" ? S.vault.bUntil : S.vault.aUntil;
-    var solo = livingCount() <= 1;
+    var selfUntil = id === "a" ? S.vault.aUntil : S.vault.bUntil;
+    if (selfUntil > t && otherUntil <= t) {
+      /* already armed: no window refresh by re-throwing your switch */
+      if (entry.isLocal)
+        toast("⚙ SWITCH " + id.toUpperCase() + " ALREADY ARMED — THROW THE OTHER ONE", 2200);
+      return true;
+    }
+    var solo = crewCount() <= 1;   // connected crew, not living
     var windowS = solo ? cfg.windowSolo : cfg.windowCrew;
     S.vault.window = windowS;
     if (id === "a") { S.vault.aUntil = t + windowS * 1000; S.vault.presserA = entry.id; }
@@ -23571,6 +24124,10 @@ var W8MP = (function () {
   function claimVaultAuth(entry, force) {
     var cfg = mpCfg();
     if (!entry || !S.vault.open || S.vault.claimed) return false;
+    if (entry.carryingId !== null && entry.carryingId !== undefined) {
+      if (entry.isLocal) toast("👐 HANDS FULL — DROP THE LOOT TO CLAIM THE CACHE", 2200);
+      return true;
+    }
     if (!force) {
       var d = Math.hypot(VAULT_POS.x - entry.pos.x, VAULT_POS.z - entry.pos.z);
       if (d > 3.6) return false;
@@ -23663,9 +24220,10 @@ var W8MP = (function () {
   function emoteAuth(entry, kind) {
     if (!entry || !EMOTES[kind] || kind === "shoved") return false;
     if (!rateOk("emote:" + entry.id, 800)) return false;
+    var wasDowned = !!entry.downed;
     if (entry.downed) kind = "honk";
     applyEmote(entry.id, kind, entryName(entry), !!entry.isLocal);
-    countEmoteAuth(entry, kind);
+    if (!wasDowned && kind !== "honk") countEmoteAuth(entry, kind);
     broadcastEvent("emote", { from: entry.id, name: entryName(entry), emote: kind });
     return true;
   }
@@ -23855,7 +24413,9 @@ var W8MP = (function () {
   /* ---------------- friendly shove (bounded, no grief) ---------------- */
   function shoveAuth(entry) {
     if (!mpCfg().shove || !entry || entry.downed || entry.dead) return false;
-    if (!rateOk("shove:" + entry.id, 3500)) {
+    /* cooldown consumed only on a successful shove (QA 1.12.1) */
+    S.shoveCdAt = S.shoveCdAt || {};
+    if (S.shoveCdAt[entry.id] && nowMs() - S.shoveCdAt[entry.id] < 3500) {
       if (entry.isLocal) toast("SHOVE RECHARGING…", 1200);
       return false;
     }
@@ -23906,6 +24466,7 @@ var W8MP = (function () {
       if (entry.isLocal) toast("🫸 NO SAFE SHOVE THERE — WALL / VENT / LIVE PAD", 2000);
       return false;
     }
+    S.shoveCdAt[entry.id] = t;   // success: now the cooldown starts
     S.shoveImmune[best.id] = t;
     S.emotes[best.id] = { kind: "shoved", until: t + 900 };
     if (best.isLocal) {
@@ -23927,9 +24488,12 @@ var W8MP = (function () {
     if (gameState !== "playing" || localPaused || localDead) return;
     if (localDowned) { honkLocal(); return; }
     if (mpIsGuest()) {
-      if (!rateOk("shove:local", 3600)) { toast("SHOVE RECHARGING…", 1200); return; }
+      S.shoveCdAt = S.shoveCdAt || {};
+      if (S.shoveCdAt[localId()] && nowMs() - S.shoveCdAt[localId()] < 3500) {
+        toast("SHOVE RECHARGING…", 1200); return;
+      }
       pop("🫸");
-      sendReq("w8mp-shove", {});
+      sendReq("w8mp-shove", {});   // cooldown set when host confirms
     } else {
       var e = localEntry();
       if (e) shoveAuth(e);
@@ -24037,6 +24601,8 @@ var W8MP = (function () {
         toast("🫸 " + esc(msg.name || "A miner").toUpperCase() + " SHOVED YOU (NO DAMAGE)", 2200);
         pop("💨");
       } else if (msg.from === localId()) {
+        S.shoveCdAt = S.shoveCdAt || {};
+        S.shoveCdAt[localId()] = t;
         toast("🫸 SHOVED " + esc(msg.toName || "teammate").toUpperCase(), 1800);
       }
       chatLine(null, "🫸 " + esc(msg.name || "Miner") + " shoved " +
@@ -24296,6 +24862,27 @@ var W8MP = (function () {
     });
   }
 
+  /* Relay banker recorded AT BANK TIME (QA 1.12.1), not inferred
+     from carry transitions a poll later. whoName null = local entry;
+     string = that guest; phys thrown-bank sets __dsLastBankerId. */
+  var baseBank8 = applyBank;
+  applyBank = function (items, whoName) {
+    safe(function () {
+      var banker = null;
+      if (window.__dsLastBankerId) {
+        banker = crewEntryById(window.__dsLastBankerId);
+        window.__dsLastBankerId = null;
+      }
+      if (!banker && whoName) {
+        (mp.crew || []).forEach(function (e) {
+          if (entryName(e).toUpperCase() === String(whoName).toUpperCase()) banker = e;
+        });
+      }
+      if (!banker) banker = localEntry();
+      if (banker) S.pendingBanker = { id: banker.id, at: nowMs() };
+    });
+    return baseBank8(items, whoName);
+  };
   /* ---------------- authoritative polls: bank / directive / defend ---------------- */
   function bankPoll() {
     if (!isAuth() || !inShift()) return;
@@ -24310,7 +24897,11 @@ var W8MP = (function () {
       S.prevCarry[e.id] = nowCarry;
     });
     if (bankedCount > S.lastBankedCount) {
-      var banker = bankers[0] || localEntry();
+      var banker = null;
+      if (S.pendingBanker && nowMs() - S.pendingBanker.at < 2500)
+        banker = crewEntryById(S.pendingBanker.id);
+      if (!banker) banker = bankers[0] || localEntry();
+      S.pendingBanker = null;
       if (vaultArmed()) awardSplit(banker);
       if (S.dir.id === "relay" && banker) {
         var t = nowMs();
@@ -24483,7 +25074,7 @@ var W8MP = (function () {
              (target.id === "a" ? "west" : "east") + ")" +
              (otherArmed ? " — NOW, before the window closes!"
                          : " — then the far switch within " +
-                           (livingCount() <= 1 ? cfg.windowSolo : cfg.windowCrew) + "s");
+                           (crewCount() <= 1 ? cfg.windowSolo : cfg.windowCrew) + "s");
     }
     if (target && target.kind === "w8vault") {
       if (S.vault.claimed) return "Crew vault — empty";
@@ -24508,7 +25099,7 @@ var W8MP = (function () {
         if (!S.vault.open) {
           safe(function () { sfx("rattle"); });
           toast("🔒 CREW VAULT — THROW SWITCH A (WEST) + B (EAST) WITHIN " +
-                (livingCount() <= 1 ? mpCfg().windowSolo : mpCfg().windowCrew) + "s", 3600);
+                (crewCount() <= 1 ? mpCfg().windowSolo : mpCfg().windowCrew) + "s", 3600);
           return;
         }
         if (mpIsGuest()) sendReq("w8mp-claim", {});
@@ -24525,14 +25116,14 @@ var W8MP = (function () {
     safe(function () {
       if (gameState !== "playing" || !mpCfg().twoSwitch || S.vault.claimed) return;
       var obj = document.getElementById("hud-objective");
-      if (!obj || obj.innerHTML.indexOf("VAULT") >= 0) return;
+      if (!obj || obj.innerHTML.indexOf("w8vault-obj") >= 0) return;
       var t = nowMs();
       if (S.vault.open) {
-        obj.innerHTML += "<br>🔓 <b>CREW VAULT OPEN</b> — CLAIM THE CACHE BY THE PAD";
+        obj.innerHTML += "<!--w8vault-obj--><br>🔓 <b>CREW VAULT OPEN</b> — CLAIM THE CACHE BY THE PAD";
       } else if (S.vault.aUntil > t || S.vault.bUntil > t) {
         var a = S.vault.aUntil > t;
         var remain = Math.ceil(((a ? S.vault.aUntil : S.vault.bUntil) - t) / 1000);
-        obj.innerHTML += "<br>⚙ VAULT " + (a ? "A" : "B") + " ARMED — SWITCH " +
+        obj.innerHTML += "<!--w8vault-obj--><br>⚙ VAULT " + (a ? "A" : "B") + " ARMED — SWITCH " +
                          (a ? "B" : "A") + " IN <b>" + remain + "s</b>";
       }
     });
@@ -24864,8 +25455,8 @@ var DeadShiftDark = (function () {
     var panel = document.getElementById("pause-settings");
     if (!panel || document.getElementById("set-bright")) return;
     var row = document.createElement("div"); row.className = "setting-row";
-    row.innerHTML = '<label>Brightness (dark is intended)</label>' +
-      '<input type="range" id="set-bright" min="70" max="220" value="100" />' +
+    row.innerHTML = '<label for="set-bright">Brightness (dark is intended)</label>' +
+      '<input type="range" id="set-bright" aria-label="Brightness" min="70" max="220" value="100" />' +
       '<span class="val" id="set-bright-val">100%</span>';
     panel.appendChild(row);
     var el = document.getElementById("set-bright"), val = document.getElementById("set-bright-val");
@@ -24954,13 +25545,10 @@ window.DeadShiftDark = DeadShiftDark;
    W9 adds nothing). Note core/W8 still glitch the Static while
    observed — pre-existing, not added to here.
 
-   FACING QUIRK (flagged, not "fixed"): Surgeon/Static/Twin core yaw
-   is atan2(-dx,-dz) while their models face local +z, so core
-   renders them facing away from their heading. W9 does not flip
-   bodies (that is an integrator call); instead sideSign=-1 for
-   those three makes lean/pitch/weight-shift/tracking correct in
-   WORLD terms relative to their intended heading. If core yaw is
-   ever corrected to atan2(dx,dz), flip their sideSign to +1.
+   FACING: Surgeon/Static/Twin core yaw was atan2(-dx,-dz) while
+   their models face local +z (facing away from heading). QA 1.12.1
+   corrected core yaw to atan2(dx,dz) at all four sites and flipped
+   their W9 sideSign to +1, per the original integrator note.
 
    No speed/gameplay/state writes. reduceMotion: secondary motion
    x0.4, shake/quirks off, telegraph crouch/lean kept at x0.65 so
@@ -25008,11 +25596,11 @@ var W9MON = (function () {
   var R = [
     makeRecord("foreman", 0, 1, false, 0.55, false),
     makeRecord("auditor", 1, 1, true, 0.35, false),
-    makeRecord("twin", 2, -1, true, 0.35, true),
+    makeRecord("twin", 2, 1, true, 0.35, true),
     makeRecord("hush", 3, 1, false, 0.55, false),
     makeRecord("moth", 4, 1, false, 0.55, false),
-    makeRecord("surgeon", 5, -1, false, 0.4, true),
-    makeRecord("static", 6, -1, true, 0.3, true)
+    makeRecord("surgeon", 5, 1, false, 0.4, true),
+    makeRecord("static", 6, 1, true, 0.3, true)
   ];
   var wasPlaying = false, lastTs = 0, ticks = 0, appliedLast = 0;
   var amp = 1, teleAmp = 1, shakeAmp = 1, flashOn = false, reduceOn = false;
@@ -25519,7 +26107,8 @@ var W9MON = (function () {
     }
     wasPlaying = true;
     ticks++;
-    reduceOn = !!(((typeof settings !== "undefined" && settings) && settings.reduceMotion)
+    reduceOn = window.motionReduced ? window.motionReduced()
+      : !!(((typeof settings !== "undefined" && settings) && settings.reduceMotion)
       || (typeof reduceMotion !== "undefined" && reduceMotion));
     flashOn = (typeof flashReduceOn !== "undefined") && !!flashReduceOn;
     amp = reduceOn ? 0.4 : 1;
@@ -25702,6 +26291,7 @@ var W9PLAYER = (function () {
   };
 
   function reduced() {
+    if (window.motionReduced) return window.motionReduced();
     if (typeof reduceMotion !== "undefined" && reduceMotion) return true;
     return !!(typeof settings !== "undefined" && settings && settings.reduceMotion);
   }
@@ -27057,11 +27647,9 @@ var W9ENV = (function () {
       return !!(raw && raw.captions);
     }, false);
   }
-  function caption(text, ms) {
+  function caption(text, ms, prio) {
+    if (window.__dsCaption) { window.__dsCaption(text, ms || 2400, prio); return; }
     if (!captionsOn()) return;
-    var now = performance.now();
-    if (now - S.lastCap < 900) return;         // never spam the line
-    S.lastCap = now;
     var el = document.getElementById("w4-captions");
     if (!el) return;
     el.textContent = text; el.classList.add("show");
@@ -27187,6 +27775,7 @@ var W9ENV = (function () {
       g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + atk);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.connect(g); g.connect(dest || S.bus);
+      o.onended = function () { try { o.disconnect(); g.disconnect(); } catch (e) {} };
       o.start(t); o.stop(t + dur + 0.05); track(o, dur + (delay || 0));
     });
   }
@@ -27206,6 +27795,9 @@ var W9ENV = (function () {
       g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + 0.015);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       src.connect(f); f.connect(g); g.connect(dest || S.bus);
+      src.onended = function () {
+        try { src.disconnect(); f.disconnect(); g.disconnect(); } catch (e) {}
+      };
       src.start(t); src.stop(t + dur + 0.05); track(src, dur + (delay || 0));
     });
   }
@@ -27351,14 +27943,20 @@ var W9ENV = (function () {
   };
   VOCALS.twin = VOCALS.auditor;
   function vocal(id, kind, x, z) {
-    if (!S.ready || muted || gameState !== "playing") return false;
+    if (gameState !== "playing") return false;
+    var def = VOCALS[id] || VOCALS.foreman;
+    var dist = Math.hypot(x - player.pos.x, z - player.pos.z);
+    /* captions first: they emit muted / without an audio graph */
+    if (kind === "breath") {
+      if (dist < 8) caption(def.cap + " close — " + bearing(x, z) + "]", 2000, 1);
+    } else if (dist < 20) {
+      caption(def.cap + " — " + bearing(x, z) + "]");
+    }
+    if (!S.ready || muted) return false;
     var sp = spatial(x, z, kind === "breath" ? 26 : 38);
     if (!sp) return false;
-    var def = VOCALS[id] || VOCALS.foreman;
     (def[kind] || def.breath)(sp.dest, 1);
     bump("vocal:" + id + ":" + kind);
-    if (sp.dist < 20 && kind !== "breath")
-      caption(def.cap + " — " + bearing(x, z) + "]");
     return true;
   }
   function monsterList() {
@@ -27424,10 +28022,14 @@ var W9ENV = (function () {
     }
     if (S.ship) {
       S.ship.g.gain.setTargetAtTime(aboard ? 0.055 : 0, audioCtx.currentTime, 0.6);
-      if (!aboard && gameState === "playing") {   /* free nodes in shift */
+      if (!aboard) {   /* free nodes after fade in ANY non-ship state */
         var ship = S.ship; S.ship = null;
         setTimeout(function () {
-          ship.nodes.forEach(function (n) { safe(function () { n.stop(); }); });
+          ship.nodes.forEach(function (n) {
+            safe(function () { n.stop(); });
+            safe(function () { n.disconnect(); });
+          });
+          safe(function () { ship.g.disconnect(); });
         }, 1800);
       }
     }
@@ -27435,16 +28037,20 @@ var W9ENV = (function () {
 
   /* ---------- one-shots: torch, loot, cargo, UI, events, stingers ---------- */
   function ui(kind) {
+    /* event captions emit even muted / no audio graph */
+    if (kind === "battLow") caption("[torch battery low]");
+    else if (kind === "battDead") caption("[torch died]");
+    else if (kind === "land") caption("[landing — systems cycling]");
+    else if (kind === "extract") caption("[extraction complete]");
     if (!S.ready || muted) return;
     if (kind === "torchOn") { noise(null, 0.05, 3200, 0.09, "highpass");
       tone(null, 2100, 0.04, "square", 0.035, 1400, 0.02); }
     else if (kind === "torchOff") { noise(null, 0.05, 2400, 0.08, "highpass");
       tone(null, 1400, 0.05, "square", 0.03, 900, 0.02); }
     else if (kind === "battLow") { tone(null, 1174, 0.09, "square", 0.045);
-      tone(null, 1174, 0.09, "square", 0.045, null, 0.16);
-      caption("[torch battery low]"); }
+      tone(null, 1174, 0.09, "square", 0.045, null, 0.16); }
     else if (kind === "battDead") { tone(null, 880, 0.3, "square", 0.05, 440);
-      noise(null, 0.2, 1800, 0.05, "bandpass"); caption("[torch died]"); }
+      noise(null, 0.2, 1800, 0.05, "bandpass"); }
     else if (kind === "loot") { noise(null, 0.14, 900, 0.07, "bandpass", 0, 1);
       tone(null, 392, 0.16, "triangle", 0.05, 523, 0.03); }
     else if (kind === "cargoStrain") { tone(null, 73, 0.5, "sawtooth", 0.035, 62, 0, 0.15);
@@ -27456,14 +28062,12 @@ var W9ENV = (function () {
       noise(null, 1.6, 400, 0.16, "lowpass", 0, 0.5);
       tone(null, 49, 1.8, "sine", 0.16, 36.7, 0, 0.3);
       tone(null, 196, 1.2, "triangle", 0.05, 147, 0.4, 0.3);
-      noise(null, 0.5, 1800, 0.06, "bandpass", 1.5, 1);
-      caption("[landing — systems cycling]"); }
+      noise(null, 0.5, 1800, 0.06, "bandpass", 1.5, 1); }
     else if (kind === "extract") {
       noise(null, 1.1, 2200, 0.08, "bandpass", 0, 0.8);
       [392, 587, 784, 1174].forEach(function (f, i) {
         tone(null, f, 0.7, "triangle", 0.09, null, 0.15 + i * 0.16, 0.05); });
-      tone(null, 98, 1.4, "sine", 0.1, 73, 0, 0.2);
-      caption("[extraction complete]"); }
+      tone(null, 98, 1.4, "sine", 0.1, 73, 0, 0.2); }
     bump("ui:" + kind);
   }
   /* layer over core sfx names: wet tails + event identity + captions */
@@ -27476,9 +28080,9 @@ var W9ENV = (function () {
   if (typeof baseSfx === "function") {
     sfx = function (name) {
       baseSfx(name);
+      if (EVENT_CAPS[name]) caption(EVENT_CAPS[name]);   // muted-safe
       if (!S.ready || muted) return;
       safe(function () {
-        if (EVENT_CAPS[name]) caption(EVENT_CAPS[name]);
         if (name === "alarm") { tone(null, 622, 0.5, "square", 0.035, 587);
           tone(null, 622, 0.5, "square", 0.035, 587, 0.55); }
         else if (name === "rumble") { noise(null, 1.8, 160, 0.14, "lowpass");
@@ -27524,9 +28128,13 @@ var W9ENV = (function () {
 
   /* ---------- main poll (4Hz) ---------- */
   function tick() {
-    if (typeof audioCtx === "undefined" || !audioCtx) return;
-    if (!S.ready) { buildGraph(); if (!S.ready) return; }
     var now = performance.now();
+    if (typeof audioCtx === "undefined" || !audioCtx) {
+      /* no audio graph: monster captions still run (QA 1.12.1) */
+      if (gameState === "playing") vocalPoll(now);
+      return;
+    }
+    if (!S.ready) buildGraph();
     shipTick();
     /* zone: ship cabin / tight corridor / map */
     if (gameState === "ship") setZone("ship");
@@ -27558,9 +28166,12 @@ var W9ENV = (function () {
         bump("heartbeat");
       }
     });
-    if (gameState !== "playing" || muted) return;
+    if (gameState !== "playing") return;
+    vocalPoll(now);
+  }
+  function vocalPoll(now) {
     var list = monsterList();
-    musicTick(list);
+    if (!muted) musicTick(list);
     list.forEach(function (m) {
       if (!m.active || !m.pos) return;
       var d = Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z);
@@ -27694,7 +28305,10 @@ var W11MON = (function () {
     }, "quarry");
   }
   function reduceMotionOn() {
-    return safe(function () { return !!(settings && settings.reduceMotion); }, false);
+    return safe(function () {
+      return window.motionReduced ? window.motionReduced()
+        : !!(settings && settings.reduceMotion);
+    }, false);
   }
   function flashReduced() {
     /* core var flashReduceOn (a local fn of that name would shadow it) */
@@ -27937,7 +28551,8 @@ var W11MON = (function () {
       return !!(raw && raw.captions);
     }, false);
   }
-  function caption(text, ms) {
+  function caption(text, ms, prio) {
+    if (window.__dsCaption) { window.__dsCaption(text, ms || 2400, prio); return; }
     if (!captionsOn() || typeof document === "undefined") return;
     var el = document.getElementById("w4-captions"); if (!el) return;
     el.textContent = text; el.classList.add("show");
@@ -27961,12 +28576,18 @@ var W11MON = (function () {
       return window.DeadShiftW10.vocal("tallyman", kind, x, z);
     }, false);
     if (viaW10) return true;
+    if (!playing() || typeof player === "undefined") return false;
+    var d = dist(x, z, player.pos.x, player.pos.z);
+    /* caption even when muted / no audioCtx; close breath included */
+    if (kind === "breath") {
+      if (d < 8) caption(VOCAL_DEF.cap + " close — " + bearing(x, z) + "]", 2000, 1);
+    } else if (d < 20) {
+      caption(VOCAL_DEF.cap + " — " + bearing(x, z) + "]");
+    }
     /* Fallback: same spatial maths as W10 spatial(), into masterGain. */
     if (typeof audioCtx === "undefined" || !audioCtx ||
         typeof masterGain === "undefined" || !masterGain) return false;
     if (typeof muted !== "undefined" && muted) return false;
-    if (!playing() || typeof player === "undefined") return false;
-    var d = dist(x, z, player.pos.x, player.pos.z);
     var vol = clamp(1 - d / (kind === "breath" ? 26 : 38), 0, 1);
     vol = vol * vol * (3 - 2 * vol);
     if (vol <= 0.008) return false;
@@ -27994,7 +28615,9 @@ var W11MON = (function () {
         g.gain.setValueAtTime(0.0001, t);
         g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + 0.015);
         g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-        o.connect(g); g.connect(dst); o.start(t); o.stop(t + dur + 0.05);
+        o.connect(g); g.connect(dst);
+        o.onended = function () { try { o.disconnect(); g.disconnect(); } catch (e) {} };
+        o.start(t); o.stop(t + dur + 0.05);
       });
     }
     function noise(dst, dur, freq, gain, type, delay) {
@@ -28010,12 +28633,13 @@ var W11MON = (function () {
         g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + 0.02);
         g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
         src.connect(f); f.connect(g); g.connect(dst);
+        src.onended = function () {
+          try { src.disconnect(); f.disconnect(); g.disconnect(); } catch (e) {}
+        };
         src.start(t); src.stop(t + dur + 0.05);
       });
     }
     (VOCAL_DEF[kind] || VOCAL_DEF.breath)(dest, 1, tone, noise);
-    if (d < 20 && kind !== "breath")
-      caption(VOCAL_DEF.cap + " — " + bearing(x, z) + "]");
     return true;
   }
   function broadcast(sub, extra) {
@@ -28723,25 +29347,31 @@ var W11LOOT = (function () {
     return round5(start * frac);
   }
 
-  /* ---------- additive save (UV ownership) ---------- */
+  /* ---------- UV ownership: sole source save.upgrades.uv ----------
+     QA 1.12.1: the legacy deadShiftW11V1 side key is migrated ONCE
+     (owned there + not in save -> set save.upgrades.uv, persist),
+     then deleted so reset/import can never resurrect UV. */
   var SAVE11_KEY = "deadShiftW11V1";
-  var save11 = { uv: 0 };
   safe(function () {
     var raw = JSON.parse(WIN.localStorage.getItem(SAVE11_KEY) || "null");
-    if (raw && raw.uv) save11.uv = 1;
+    if (raw && raw.uv && typeof save !== "undefined" && save.upgrades &&
+        !save.upgrades.uv) {
+      save.upgrades.uv = 1;
+      safe(function () { persistSave(); });
+    }
+    WIN.localStorage.removeItem(SAVE11_KEY);
   });
   function persist11() {
-    safe(function () { WIN.localStorage.setItem(SAVE11_KEY, JSON.stringify(save11)); });
-    safe(function () { /* mirror for gear/other systems; sanitize may drop it */
-      if (typeof save !== "undefined" && save.upgrades) save.upgrades.uv = save11.uv;
-    });
+    /* kept name for call sites: ownership already lives in save;
+       just persist the save and make sure the side key stays gone */
+    safe(function () { WIN.localStorage.removeItem(SAVE11_KEY); });
+    safe(function () { persistSave(); });
   }
   function uvOwned() {
-    return !!(save11.uv || safe(function () {
+    return !!safe(function () {
       return typeof save !== "undefined" && save.upgrades && save.upgrades.uv;
-    }, 0));
+    }, 0);
   }
-  persist11();
 
   /* ---------- specular-only builders (emissive hard 0, no sprites) ---------- */
   function specMat(color, roughness, metalness) {
@@ -28939,7 +29569,7 @@ var W11LOOT = (function () {
         c.clockAdd += 45;
         c.w11ColdChain = true;
       } };
-    if (WIN.DeadShiftW2.gear) WIN.DeadShiftW2.gear.uv = { key: "U" };
+    if (WIN.DeadShiftW2.gear) WIN.DeadShiftW2.gear.uv = { key: "I" };
   });
 
   /* ---------- store item (STORE array drives renderHQ + unlock gating) ---------- */
@@ -28951,11 +29581,11 @@ var W11LOOT = (function () {
       uvStoreItem = { id: "uv", name: "UV Torch", max: 1, prices: [UV.price],
         unlock: UV.unlock,
         levelLabel: function (lvl) {
-          return lvl ? "FITTED · U TOGGLES" : "NOT ISSUED · CAREER LV " + UV.unlock; },
+          return lvl ? "FITTED · I TOGGLES" : "NOT ISSUED · CAREER LV " + UV.unlock; },
         desc: function (lvl) {
           return lvl
-            ? "U swaps your beam to UV: short, narrow, violet. Secret handprints and loot stencils show. Still counts as light — the Moth agrees. Battery drains 60% faster."
-            : "U swaps your beam to UV (15m, narrow): reveals secret handprints and loot stencils nothing else shows. It is still a light, and it eats battery 60% faster."; } };
+            ? "I swaps your beam to UV: short, narrow, violet. Secret handprints and loot stencils show. Still counts as light — the Moth agrees. Battery drains 60% faster."
+            : "I swaps your beam to UV (15m, narrow): reveals secret handprints and loot stencils nothing else shows. It is still a light, and it eats battery 60% faster."; } };
       STORE.push(uvStoreItem);
     }
   });
@@ -28973,7 +29603,7 @@ var W11LOOT = (function () {
         if (!item || item.id !== "uv") { baseBuy(item); return; }
         if (uvOwned() || save.bank < UV.price) { safe(function () { sfx("click"); }); return; }
         save.bank -= UV.price;
-        save11.uv = 1; persist11(); persistSave();
+        save.upgrades.uv = 1; persist11(); persistSave();
         safe(function () { ensureAudio(); sfx("buy"); renderHQ(); refreshHUD(); });
         safe(function () { if (mpActive()) mpGearChanged(); });
       };
@@ -28989,10 +29619,7 @@ var W11LOOT = (function () {
   /* ---------- UV torch mode ---------- */
   var uvOn = false, uvRemote = {};   /* entryId -> true (host mirror) */
   function uvCode() {
-    var throwKey = safe(function () {
-      return WIN.DeadShiftW8PHYS && WIN.DeadShiftW8PHYS.throwKey();
-    }, "KeyY");
-    return throwKey === "KeyU" ? "KeyI" : "KeyU";
+    return "KeyI";   // QA 1.12.1: U is shove; UV lives on I, always
   }
   function setUv(on, quiet) {
     if (on && !uvOwned()) {
@@ -29371,14 +29998,14 @@ var W11GLUE = (function () {
         return (save.seals || []).filter(Boolean).length === 3 && !save.ended;
       }, false);
       if (safe(function () { return mpIsHost(); }, false) && !finale &&
-          safe(function () { return save.map; }, "") === "glass" &&
+          safe(function () { return save.map; }, "quarry") !== "quarry" &&
           oldGuests().length &&
           Date.now() > (window.__w11GlassOkUntil || 0)) {
         if (Date.now() - armAt <= 8000) {
           window.__w11GlassOkUntil = Date.now() + 10000;
         } else {
           armAt = Date.now();
-          toast("⚠ OLD-BUILD GUEST ABOARD — THE GLASS DEEP WILL NOT SYNC FOR THEM. START AGAIN TO LAND ANYWAY", 5000);
+          toast("⚠ OLD-BUILD GUEST ABOARD — THIS DESTINATION WILL NOT SYNC FOR THEM. START AGAIN TO LAND ANYWAY", 5000);
           return;
         }
       }
@@ -29399,7 +30026,7 @@ var W11GLUE = (function () {
    ===================================================================== */
 var W12 = (function () {
   "use strict";
-  var VERSION = "WAVE 12 · BUILD 1.12.0 · PROTOCOL 3";
+  var VERSION = "WAVE 12 · BUILD 1.12.1 · PROTOCOL 3";
   function safe(fn, fb) { try { return fn(); } catch (e) { return fb; } }
   function esc(s) { return String(s == null ? "" : s).replace(/[<>&"]/g, ""); }
   function $(id) { return document.getElementById(id); }
@@ -29417,7 +30044,11 @@ var W12 = (function () {
     if (!w.weekly || typeof w.weekly !== "object") w.weekly = { week: "", best: 0, done: 0 };
     if (!w.cosmetics || typeof w.cosmetics !== "object")
       w.cosmetics = { pattern: "plain", decor: "none", title: "" };
-    if (typeof w.armed !== "string") w.armed = "";       // "" | "daily" | "weekly"
+    /* armed: "" | legacy "daily"/"weekly" | {kind,key,prevMap,prevContracts} */
+    if (w.armed && typeof w.armed === "object") {
+      if ((w.armed.kind !== "daily" && w.armed.kind !== "weekly") ||
+          typeof w.armed.key !== "string") w.armed = "";
+    } else if (w.armed !== "daily" && w.armed !== "weekly") w.armed = "";
     if (!save.prestige) save.prestige = { station: 0, derelict: 0, glass: 0, badge: "" };
     if (typeof save.prestige.glass !== "number") save.prestige.glass = 0;
     return w;
@@ -29468,13 +30099,44 @@ var W12 = (function () {
     var C = (window.DeadShiftW2 && DeadShiftW2.contracts) || {};
     return ids.map(function (id) { return (C[id] && C[id].name) || id; }).join(" + ");
   }
+  /* Validated armed challenge (QA 1.12.1): {kind,key} must still be
+     today's/this week's key; expired armed clears + restores the
+     snapshotted map/contracts. Legacy string migrates if current. */
+  function armedChallenge() {
+    var w = w12(), a = w.armed;
+    if (!a) return null;
+    var kind = typeof a === "string" ? a : a.kind;
+    var ch = kind === "daily" ? dailyChallenge() : weeklyChallenge();
+    var key = typeof a === "string" ? ch.key : a.key;
+    if (key !== ch.key) { clearArmed(true); return null; }
+    return { kind: kind, ch: ch };
+  }
+  function clearArmed(restore) {
+    var w = w12(), a = w.armed;
+    if (restore && a && typeof a === "object") {
+      if (a.prevMap) save.map = a.prevMap;
+      if (Array.isArray(a.prevContracts)) save.contracts = a.prevContracts.slice();
+    }
+    w.armed = "";
+    persistSave();
+  }
+  window.__dsClearArmedChallenge = function () { clearArmed(true); };
   function armChallenge(kind) {
     if (safe(function(){return mpIsGuest();}, false)) { toast("HOST ARMS THE CHALLENGE", 2400); return; }
     var ch = kind === "daily" ? dailyChallenge() : weeklyChallenge();
-    var w = w12(); w.armed = kind;
+    var w = w12();
+    /* snapshot prior map/contracts; re-arming keeps the ORIGINAL
+       snapshot, never the previous challenge's own picks */
+    var prev = (w.armed && typeof w.armed === "object")
+      ? { prevMap: w.armed.prevMap, prevContracts: w.armed.prevContracts }
+      : { prevMap: save.map || "quarry",
+          prevContracts: Array.isArray(save.contracts) ? save.contracts.slice() : [] };
+    w.armed = { kind: kind, key: ch.key,
+                prevMap: prev.prevMap, prevContracts: prev.prevContracts };
     save.map = ch.map; save.contracts = ch.contracts.slice();
     if (save.prestigeMode && save.prestigeMode !== "off") save.prestigeMode = "off";
     persistSave();
+    safe(function(){ refreshStartProgress(); });
     toast((kind === "daily" ? "☀ DAILY" : "★ WEEKLY CREW") + " ARMED — " +
           ch.mapName.toUpperCase() + " · " + ch.mod.name.toUpperCase() +
           ". START THE SHIFT WHEN READY.", 5200);
@@ -29509,9 +30171,11 @@ var W12 = (function () {
         cfg.twinAuditor = true;
         cfg.prestigeRoster = ["Foreman","Auditor","Twin Auditor","Hush","Static","Tallyman"];
       }
-      if (w.armed === "daily" || w.armed === "weekly") {
-        var ch = w.armed === "daily" ? dailyChallenge() : weeklyChallenge();
-        cfg.w12 = { kind: w.armed, key: ch.key, map: ch.map, mod: ch.mod.id, goal: ch.goal };
+      var armedNow = armedChallenge();
+      if (armedNow && !(cfg.campaign && cfg.campaign.finale)) {
+        /* never override the finale: armed waits for the next shift */
+        var ch = armedNow.ch;
+        cfg.w12 = { kind: armedNow.kind, key: ch.key, map: ch.map, mod: ch.mod.id, goal: ch.goal };
         cfg.mapId = ch.map;
         cfg.quota = Math.max(50, Math.round(cfg.quota * ch.mod.quota / 5) * 5);
         cfg.shiftLen = Math.max(120, cfg.shiftLen + ch.mod.clock);
@@ -29648,7 +30312,7 @@ var W12 = (function () {
         gloveMat.emissive.setHex(tint);
         gloveMat.emissiveIntensity = p === "plain" ? 0 : 0.18;
       }
-      if (w.cosmetics.title) save.title = w.cosmetics.title;
+      save.title = w.cosmetics.title || "";   // "No Title" really clears
       document.body.setAttribute("data-w12-decor", w.cosmetics.decor || "none");
       var badge = $("w12-decor-badge");
       if (badge) badge.textContent = { none:"", posters:"⚠ HAZARD POSTERS",
@@ -29728,15 +30392,22 @@ var W12 = (function () {
   }
 
   /* ---------- perf floor: fps watch + node/light budgets ---------- */
-  var lowFpsSince = 0, prStep = 0;
+  var lowFpsSince = 0, prStep = 0, lastPerfPr = 0;
   function perfTick(now) {
     safe(function () {
       if (gameState !== "playing" && gameState !== "ship") return;
+      var cur = renderer.getPixelRatio();
+      /* GFX setting raised the ratio again: re-arm the floor */
+      if (lastPerfPr && cur > lastPerfPr + 0.01) { prStep = 0; lastPerfPr = 0; }
+      if (fpsEMA >= 55) prStep = 0;   // recovered: floor can act again later
       if (fpsEMA < 38 && prStep < 2) {
         if (!lowFpsSince) lowFpsSince = now;
         else if (now - lowFpsSince > 5000) {
-          prStep++; lowFpsSince = 0;
-          var pr = Math.max(0.5, renderer.getPixelRatio() * 0.75);
+          lowFpsSince = 0;
+          /* never RAISE the ratio (software GL sits at 0.45) */
+          var pr = Math.max(Math.min(0.5, cur), cur * 0.75);
+          if (pr >= cur - 0.001) { prStep = 2; return; }
+          prStep++; lastPerfPr = pr;
           renderer.setPixelRatio(pr);
           toast("PERF FLOOR — RENDER SCALE " + pr.toFixed(2) +
                 " TO HOLD FRAME RATE (GRAPHICS SETTING OVERRIDES)", 4200);
@@ -29800,6 +30471,8 @@ var W12 = (function () {
   function challengeCard(kind) {
     var ch = kind === "daily" ? dailyChallenge() : weeklyChallenge();
     var w = w12();
+    var armedNow = armedChallenge();
+    var armedKind = armedNow ? armedNow.kind : "";
     var rec = kind === "daily"
       ? (w.daily.date === ch.key ? "Best today: $" + w.daily.best + " · Wins: " + w.daily.wins
                                  : "No attempt recorded today.")
@@ -29811,8 +30484,8 @@ var W12 = (function () {
       "</div><b>" + esc(ch.mapName) + "</b><br><span class='w12-dim'>" +
       esc(contractNames(ch.contracts)) + " · " + esc(ch.mod.name) + " (" + esc(ch.mod.desc) +
       ")<br>" + esc(rec) + "</span><br><button type='button' class='w12-btn" +
-      (w.armed === kind ? " on" : "") + "' data-w12arm='" + kind + "'>" +
-      (w.armed === kind ? "✓ ARMED — START SHIFT" : "ARM " + kind.toUpperCase()) +
+      (armedKind === kind ? " on" : "") + "' data-w12arm='" + kind + "'>" +
+      (armedKind === kind ? "✓ ARMED — START SHIFT" : "ARM " + kind.toUpperCase()) +
       "</button></div>";
   }
   function renderPanel() {
@@ -29892,8 +30565,9 @@ var W12 = (function () {
     panel.querySelectorAll("[data-w12glass]").forEach(function (b) {
       b.addEventListener("click", function () {
         save.prestigeMode = b.getAttribute("data-w12glass") === "1" ? "glass" : "off";
-        if (save.prestigeMode === "glass") { save.map = "glass"; w12().armed = ""; }
+        if (save.prestigeMode === "glass") { clearArmed(true); save.map = "glass"; }
         persistSave(); safe(function(){sfx("click");});
+        safe(function(){ refreshStartProgress(); });
         if (!safe(function(){return mpActive();},false) && gameState !== "playing")
           safe(function(){resetGame();});
         if (gameState === "hq") safe(function(){renderHQ();});
@@ -29952,15 +30626,17 @@ var W12 = (function () {
       applyCosmetics(); auditScene();
     });
   };
-  function recordEnd(won) {
+  function recordEnd(won, paid) {
     safe(function () {
       var w = w12(), cfg = shiftCfg || {};
       var mapId = cfg.mapId || save.map || "quarry";
       var mapName = (MAPS12.filter(function(x){return x[0]===mapId;})[0]||["","The Quarry"])[1];
       var quota = (typeof QUOTA !== "undefined" && QUOTA) || cfg.quota || 1;
       var pct = Math.round((bankedMoney||0) / quota * 100);
-      if (pct > w.stats.bestQuotaPct) w.stats.bestQuotaPct = pct;
-      if (won) {
+      /* credit only when paid (QA 1.12.1): dead/left-behind miners
+         earn no challenge/glass/streak/quota credit */
+      if (paid && pct > w.stats.bestQuotaPct) w.stats.bestQuotaPct = pct;
+      if (won && paid) {
         w.stats.streak++; if (w.stats.streak > w.stats.bestStreak)
           w.stats.bestStreak = w.stats.streak;
         if (mapId === "glass") w.stats.glassWins++;
@@ -29970,22 +30646,30 @@ var W12 = (function () {
       } else w.stats.streak = 0;
       var challengeLabel = "";
       if (cfg.w12 && cfg.w12.kind === "daily") {
-        w.stats.dailyPlays++;
-        if (w.daily.date !== cfg.w12.key) w.daily = { date: cfg.w12.key, best: 0, wins: 0 };
-        if ((bankedMoney||0) > w.daily.best) w.daily.best = bankedMoney||0;
-        if (won) { w.daily.wins++; w.stats.dailyWins++; }
-        challengeLabel = "☀ Daily " + cfg.w12.key + (won ? " ✓" : "");
+        if (paid) {
+          w.stats.dailyPlays++;
+          if (w.daily.date !== cfg.w12.key) w.daily = { date: cfg.w12.key, best: 0, wins: 0 };
+          if ((bankedMoney||0) > w.daily.best) w.daily.best = bankedMoney||0;
+          if (won) { w.daily.wins++; w.stats.dailyWins++; }
+        }
+        challengeLabel = "☀ Daily " + cfg.w12.key + (won && paid ? " ✓" : "");
       }
       if (cfg.w12 && cfg.w12.kind === "weekly") {
-        if (w.weekly.week !== cfg.w12.key) w.weekly = { week: cfg.w12.key, best: 0, done: 0 };
-        if ((bankedMoney||0) > w.weekly.best) w.weekly.best = bankedMoney||0;
-        if (won && (bankedMoney||0) >= (cfg.w12.goal||0) && !w.weekly.done) {
-          w.weekly.done = 1; w.stats.weeklyDone++;
-          setTimeout(function(){ toast("★ WEEKLY CREW CHALLENGE COMPLETE", 5200); }, 900);
+        if (paid) {
+          if (w.weekly.week !== cfg.w12.key) w.weekly = { week: cfg.w12.key, best: 0, done: 0 };
+          if ((bankedMoney||0) > w.weekly.best) w.weekly.best = bankedMoney||0;
+          if (won && (bankedMoney||0) >= (cfg.w12.goal||0) && !w.weekly.done) {
+            w.weekly.done = 1; w.stats.weeklyDone++;
+            setTimeout(function(){ toast("★ WEEKLY CREW CHALLENGE COMPLETE", 5200); }, 900);
+          }
         }
         challengeLabel = "★ Weekly " + cfg.w12.key;
       }
-      if (cfg.w12) w.armed = "";
+      if (cfg.w12) {
+        clearArmed(true);   // restore snapshotted map/contracts
+        safe(function(){ refreshStartProgress(); });
+        if (gameState === "hq") safe(function(){ renderHQ(); });
+      }
       lastReport = { won: won, day: cfg.day || save.day, mapName: mapName,
         banked: bankedMoney||0, quota: quota, pct: pct, items: bankedCount||0,
         time: safe(function(){ return fmtTime(missionElapsed()); }, "—"),
@@ -30019,12 +30703,13 @@ var W12 = (function () {
   finishShift = function (won, titleHtml, reason) {
     var was = payoutApplied;
     baseFinish12(won, titleHtml, reason);
-    if (!was && payoutApplied && !safe(function(){return mpActive();},false)) recordEnd(won);
+    if (!was && payoutApplied && !safe(function(){return mpActive();},false))
+      recordEnd(won, !!won);
   };
   var baseApplyEnd12 = applyShiftEnd;
   applyShiftEnd = function (won, titleHtml, reason, result) {
     baseApplyEnd12(won, titleHtml, reason, result);
-    recordEnd(won);
+    recordEnd(won, !!(won && result && result.paidIds && result.paidIds[mp.myId]));
   };
 
   /* ---------- stat taps: secrets / throws / cargo / vault (poll public state) ---------- */
@@ -30099,6 +30784,26 @@ var W12 = (function () {
     }
   });
 
+  /* QA 1.12.1 import/restore hook: achievement keys must exist in
+     the registry; equipped cosmetics must actually be unlocked. */
+  window.__dsSanitizeW12 = function () {
+    safe(function () {
+      var w = w12(), valid = {};
+      ACH.forEach(function (a) { valid[a.id] = true; });
+      Object.keys(w.ach).forEach(function (k) { if (!valid[k]) delete w.ach[k]; });
+      ["pattern", "decor", "title"].forEach(function (kind) {
+        var cur = w.cosmetics[kind];
+        var def = COSMETICS.filter(function (c) {
+          return c.kind === kind && c.id === cur;
+        })[0];
+        if (!def || !cosmeticUnlocked(def))
+          w.cosmetics[kind] = kind === "pattern" ? "plain" : kind === "decor" ? "none" : "";
+      });
+      if (!w.cosmetics.title) save.title = "";
+      persistSave();
+    });
+  };
+  window.__dsApplyCosmetics = applyCosmetics;
   evaluateAchievements(true);   /* retroactive unlocks from existing career, quiet */
   applyCosmetics(); auditScene();
   safe(function () { var v = $("version-tag"); if (v) v.textContent = VERSION; });
