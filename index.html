@@ -610,6 +610,626 @@
   .payout-count b{display:block;font-size:44px;color:#2effa8;letter-spacing:.04em;font-variant-numeric:tabular-nums}
   .meter.exhausted-flash .meter-track{outline:1px solid rgba(255,90,60,.9)}
 
+
+/* WAVE13 UI */
+/* =====================================================================
+   WAVE 13 · UI POLISH — menu / HUD / HQ / lobby / ship redesign layer
+   ---------------------------------------------------------------------
+   INTEGRATION
+   Paste at the END of the existing <style> block in index.html
+   (after the WAVE 1 presentation rules). Every rule here only
+   overrides paint, type, spacing-within, focus and target size of
+   selectors that already exist — no layout positions, z-indexes,
+   display modes or DOM structure are changed, so nothing that
+   JS toggles (.show / .hidden / .on / .selected / .quota-met /
+   .overtime / .low / .urgent / .early / .hunting / .hot / .pop /
+   .faded / .downed / .dead / .waiting / .empty / .owned /
+   .confirm / body.playing / body.w1-lowhp) changes meaning.
+
+   Specificity note: several later waves inject their own <style>
+   at runtime (.w2-contract, .w3-map-card, .dest-card, .ship-btn,
+   #ship-top, #w12-panel...). Those stylesheets land AFTER this
+   one in document order, so W13 selectors for them are prefixed
+   with `body` (and ids where needed) to win on specificity
+   without !important. !important is used only for focus rings,
+   44px targets and reduced-motion, where it must beat inline /
+   runtime styles.
+
+   DESIGN LANGUAGE — "company terminal, issued by a mine that
+   hates you": near-black blue-brown plates, hazard amber primary,
+   signal teal secondary, bone text. Chamfered corners are faked
+   with layered gradients + corner ticks (clip-path would eat the
+   box-shadows and focus outlines). Scanline/grain overlays are
+   pointer-events:none and opacity-capped so the pitch-dark 3D
+   behind menus stays pitch dark.
+
+   ACCESSIBILITY FLOOR
+   - Every interactive target >= 44px (buttons, toggles, cards,
+     sliders, touch pause). Slider rows are 44px tall with a
+     26px thumb.
+   - :focus-visible gets a 3px teal ring + 2px offset everywhere;
+     mouse focus stays clean.
+   - Muted text lifted from #8d8271 (~4.0:1 on plate black) to
+     #b3a68d (~7:1); labels keep the mono/letterspaced look at a
+     slightly larger size instead of relying on colour alone.
+   - prefers-reduced-motion kills W13 transitions/animations;
+     forced-colors keeps borders/focus visible.
+   ===================================================================== */
+
+:root{
+  --w13-bg:#070605;
+  --w13-plate:rgba(13,11,8,.86);
+  --w13-plate-2:rgba(20,17,12,.92);
+  --w13-edge:rgba(232,224,208,.20);
+  --w13-edge-hot:rgba(255,181,46,.62);
+  --w13-amber:#ffb52e;
+  --w13-amber-hi:#ffc95e;
+  --w13-amber-deep:#8a5c07;
+  --w13-teal:#57f2d8;
+  --w13-green:#2effa8;
+  --w13-red:#ff5a3c;
+  --w13-bone:#f2ead8;
+  --w13-text:#e8e0d0;
+  --w13-dim:#c9bb9e;
+  --w13-muted:#b3a68d;          /* was #8d8271 / #a99c83 */
+  --w13-mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+  --w13-display:"Arial Narrow","Segoe UI",system-ui,sans-serif;
+  --w13-shadow:0 18px 44px rgba(0,0,0,.62),0 4px 14px rgba(0,0,0,.5);
+  --w13-inset:inset 0 1px 0 rgba(255,245,220,.09),
+              inset 0 -1px 0 rgba(0,0,0,.55);
+  --w13-safe-l:max(14px,env(safe-area-inset-left,0px));
+  --w13-safe-r:max(14px,env(safe-area-inset-right,0px));
+  --w13-safe-t:max(14px,env(safe-area-inset-top,0px));
+}
+
+/* ---------- global paint ---------- */
+body{
+  background:
+    radial-gradient(120% 90% at 50% 0%,#14100a 0%,var(--w13-bg) 58%);
+  color:var(--w13-text);
+  text-rendering:optimizeLegibility;
+  -webkit-font-smoothing:antialiased;
+}
+body ::selection{background:rgba(255,181,46,.85);color:#1c1200}
+
+/* Thin industrial scrollbars inside overlays/panels */
+.overlay,.hq-panel,.lobby-panel,.settings-panel{
+  scrollbar-width:thin;
+  scrollbar-color:rgba(255,181,46,.55) rgba(10,9,7,.6);
+}
+.overlay::-webkit-scrollbar{width:10px}
+.overlay::-webkit-scrollbar-track{background:rgba(10,9,7,.6)}
+.overlay::-webkit-scrollbar-thumb{
+  background:linear-gradient(180deg,#6b4d12,#3d2c0a);
+  border:2px solid rgba(10,9,7,.9);
+}
+
+/* ---------- focus: visible for keyboard, silent for mouse ---------- */
+body :focus{outline:none}
+body :focus-visible{
+  outline:3px solid var(--w13-teal)!important;
+  outline-offset:2px!important;
+  box-shadow:0 0 0 5px rgba(87,242,216,.18)!important;
+}
+body .mp-input:focus,body #chat-input:focus{
+  border-color:var(--w13-amber);
+  box-shadow:0 0 0 1px var(--w13-amber),0 0 18px rgba(255,181,46,.22);
+}
+
+/* ---------- 44px target floor (paint-only elsewhere) ---------- */
+body .big-btn,body .ghost-btn,body .mp-btn,body .buy-btn,
+body .suit-btn,body .danger-btn,body .gfx-btn,body .diff-btn,
+body .setting-toggle,body .ship-btn,body .w2-contract,
+body .w3-map-card,body .dest-card{
+  min-height:44px!important;
+}
+body #touch-pause{min-height:44px!important}
+body .setting-row{min-height:44px}
+body .setting-row input[type=range]{
+  height:44px;width:150px;background:transparent;
+}
+body .setting-row input[type=range]::-webkit-slider-runnable-track{
+  height:6px;background:rgba(232,224,208,.22);border-radius:2px;
+}
+body .setting-row input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:26px;height:26px;margin-top:-10px;
+  border-radius:50%;background:var(--w13-amber);
+  border:2px solid #1c1200;
+  box-shadow:0 0 0 2px rgba(255,181,46,.45),0 4px 10px rgba(0,0,0,.6);
+}
+body .setting-row input[type=range]::-moz-range-track{
+  height:6px;background:rgba(232,224,208,.22);border-radius:2px;
+}
+body .setting-row input[type=range]::-moz-range-thumb{
+  width:24px;height:24px;border-radius:50%;background:var(--w13-amber);
+  border:2px solid #1c1200;
+  box-shadow:0 0 0 2px rgba(255,181,46,.45),0 4px 10px rgba(0,0,0,.6);
+}
+
+/* =====================================================================
+   OVERLAYS / MENU
+   ===================================================================== */
+body .overlay{
+  background:
+    radial-gradient(ellipse at 50% 38%,rgba(24,18,10,.42) 0%,
+                    rgba(5,4,3,.78) 58%,rgba(2,2,3,.94) 100%);
+  padding:max(18px,env(safe-area-inset-top,0px))
+          max(18px,env(safe-area-inset-right,0px))
+          max(18px,env(safe-area-inset-bottom,0px))
+          max(18px,env(safe-area-inset-left,0px));
+}
+/* faint scanlines + vignette over menus only; never over gameplay
+   HUD, never intercepting clicks, never brightening the scene */
+body .overlay::before{
+  content:"";position:fixed;inset:0;pointer-events:none;
+  background:
+    repeating-linear-gradient(0deg,rgba(255,245,220,.016) 0 1px,
+                              transparent 1px 3px),
+    radial-gradient(ellipse at center,transparent 55%,
+                    rgba(0,0,0,.5) 100%);
+}
+body .overlay .panel,body .hq-panel,body .lobby-panel{
+  position:relative;
+}
+body .company-line{
+  color:var(--w13-amber);font-size:11.5px;letter-spacing:.38em;
+  text-shadow:0 0 14px rgba(255,181,46,.35);
+}
+body h1.title{
+  letter-spacing:.045em;
+  filter:drop-shadow(0 6px 22px rgba(0,0,0,.85));
+}
+body .hazard-rule{
+  height:12px;border:1px solid rgba(0,0,0,.75);
+  background:repeating-linear-gradient(-45deg,
+    var(--w13-amber) 0 16px,#14100a 16px 32px);
+  box-shadow:0 2px 0 rgba(255,245,220,.07),0 10px 24px rgba(0,0,0,.55);
+}
+body .brief{color:var(--w13-dim);font-size:16.5px;line-height:1.6}
+body .brief b{color:var(--w13-teal)}
+body .mission-tag{color:var(--w13-muted);font-size:12.5px}
+body .fine-print{color:var(--w13-muted);font-size:12.5px}
+body .version-tag{color:var(--w13-muted)}
+body .overlay h2{letter-spacing:.07em}
+body .end-stats{color:var(--w13-dim)}
+body .end-stats b{color:var(--w13-amber)}
+body .controls-grid{color:var(--w13-dim);font-size:13px}
+body .controls-grid b{color:var(--w13-bone)}
+body .controls-grid div{border-bottom-color:rgba(232,224,208,.24)}
+
+/* Primary CTA: machined amber plate, hard shadow, honest press */
+body .big-btn,body .buy-btn,body .mp-btn:not(.secondary){
+  background:linear-gradient(180deg,var(--w13-amber-hi) 0%,
+                             var(--w13-amber) 45%,#e89a16 100%);
+  color:#1c1200;border:1px solid rgba(28,18,0,.65);
+  box-shadow:0 6px 0 var(--w13-amber-deep),var(--w13-shadow),
+             inset 0 1px 0 rgba(255,255,255,.5);
+  text-shadow:0 1px 0 rgba(255,245,220,.45);
+}
+body .big-btn:hover,body .buy-btn:hover:not(:disabled),
+body .mp-btn:not(.secondary):hover:not(:disabled){
+  background:linear-gradient(180deg,#ffd27a 0%,var(--w13-amber-hi) 50%,
+                             #f2a81e 100%);
+}
+body .big-btn:active,body .buy-btn:active:not(:disabled),
+body .mp-btn:active:not(:disabled){
+  transform:translateY(4px);
+  box-shadow:0 2px 0 var(--w13-amber-deep),0 8px 18px rgba(0,0,0,.55),
+             inset 0 1px 0 rgba(255,255,255,.4);
+}
+body .buy-btn:disabled,body .mp-btn:disabled{
+  background:linear-gradient(180deg,#453d30,#332d23);
+  color:#c9bb9e;border-color:rgba(232,224,208,.18);
+  box-shadow:none;text-shadow:none;
+}
+/* Secondary / ghost: dark plate, bone edge, teal on hover */
+body .ghost-btn,body .mp-btn.secondary,body .gfx-btn,
+body .diff-btn,body .setting-toggle{
+  background:linear-gradient(180deg,rgba(26,22,16,.92),
+                             rgba(10,9,7,.92));
+  border:1px solid rgba(232,224,208,.42);color:var(--w13-text);
+  box-shadow:var(--w13-inset),0 8px 20px rgba(0,0,0,.45);
+}
+body .ghost-btn:hover,body .mp-btn.secondary:hover:not(:disabled),
+body .gfx-btn:hover,body .diff-btn:hover{
+  border-color:rgba(87,242,216,.85);color:#eafffa;
+  box-shadow:var(--w13-inset),0 0 16px rgba(87,242,216,.16);
+}
+body .diff-btn.selected,body .setting-toggle.on{
+  background:linear-gradient(180deg,rgba(20,60,52,.95),
+                             rgba(8,32,28,.95));
+  border-color:var(--w13-teal);color:var(--w13-teal);
+}
+body .diff-btn.hard.selected{
+  background:linear-gradient(180deg,#7a2012,#4d130a);
+  border-color:var(--w13-red);color:#ffd9cc;
+}
+body .danger-btn{
+  background:rgba(40,12,6,.55);color:#ffab91;
+  border:1px solid rgba(255,90,60,.65);
+}
+body .danger-btn:hover{border-color:var(--w13-red);color:#ffd9cc}
+body .danger-btn.confirm{
+  background:linear-gradient(180deg,#8f2410,#5f170a);
+  color:#fff;border-color:#ff8a5c;
+}
+
+/* Errors / banners: same geometry, clearer plate */
+body #lock-error,body #hq-error,body #lobby-error,body #mp-error,
+body #mp-banner{
+  background:linear-gradient(180deg,rgba(74,18,8,.92),
+                             rgba(44,10,5,.94));
+  border:1px solid rgba(255,120,85,.8);color:#ffe3d6;
+  box-shadow:var(--w13-shadow),inset 3px 0 0 var(--w13-red);
+  font-size:14.5px;line-height:1.55;
+}
+body #error-overlay .box{
+  background:var(--w13-plate-2);border:1px solid rgba(255,120,85,.55);
+  padding:28px;box-shadow:var(--w13-shadow);
+}
+
+/* =====================================================================
+   HQ / STORE / LOBBY / SETTINGS
+   ===================================================================== */
+body .hq-stat,body .store-card,body .mp-block,body .crew-row,
+body .career-cell,body .contract-card,body .settings-panel{
+  background:linear-gradient(180deg,var(--w13-plate-2),var(--w13-plate));
+  border:1px solid var(--w13-edge);
+  box-shadow:var(--w13-inset),0 10px 26px rgba(0,0,0,.45);
+}
+body .hq-stat{border-top:2px solid rgba(255,181,46,.55)}
+body .hq-stat .k,body .career-cell .k{color:var(--w13-muted)}
+body .hq-stat .v,body .career-cell .v{color:var(--w13-bone)}
+body .hq-section{color:var(--w13-amber);font-size:12.5px}
+body .store-card{transition:border-color .15s ease,transform .15s ease}
+body .store-card:hover{
+  border-color:rgba(255,181,46,.55);transform:translateY(-2px);
+}
+body .store-card.owned{border-color:rgba(46,255,168,.6)}
+body .store-card .name{color:var(--w13-bone)}
+body .store-card .desc{color:var(--w13-dim);font-size:14px}
+body .store-card .lvl{color:var(--w13-teal)}
+body .hq-note,body #lobby-note{color:var(--w13-muted);font-size:13.5px}
+body .suit-btn{
+  background:linear-gradient(180deg,rgba(24,20,15,.94),
+                             rgba(11,10,8,.94));
+  border:1px solid rgba(232,224,208,.34);color:var(--w13-text);
+}
+body .suit-btn:hover{border-color:rgba(255,181,46,.7)}
+body .suit-btn.selected{
+  border-color:var(--w13-amber);color:var(--w13-amber);
+  box-shadow:inset 3px 0 0 var(--w13-amber),
+             0 0 16px rgba(255,181,46,.18);
+}
+body .suit-btn .swatch,body .crew-row .swatch{
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),
+             0 2px 6px rgba(0,0,0,.6);
+}
+body .mp-block{border-color:rgba(255,181,46,.45)}
+body .mp-block p{color:var(--w13-dim);font-size:14px}
+body .mp-input{
+  background:rgba(4,3,2,.92);border:1px solid rgba(232,224,208,.5);
+  color:var(--w13-bone);caret-color:var(--w13-amber);
+}
+body .mp-input::placeholder{color:#8f8271}
+body #mp-status{color:var(--w13-teal)}
+body .mp-or{color:var(--w13-muted)}
+body #lobby-code{
+  color:var(--w13-amber);
+  text-shadow:0 4px 0 #2a2013,0 0 26px rgba(255,181,46,.3),
+              0 12px 34px rgba(0,0,0,.9);
+}
+body .lobby-code-label{color:var(--w13-muted)}
+body .crew-row .crew-name{color:var(--w13-bone)}
+body .crew-row .crew-meta{color:var(--w13-muted)}
+body .crew-row.empty{color:var(--w13-muted)}
+body #lobby-quota{color:var(--w13-dim)}
+body .settings-panel{border-color:rgba(255,181,46,.4)}
+body .settings-panel .sp-title{color:var(--w13-amber)}
+body .setting-row{color:var(--w13-dim);font-size:13px}
+body .setting-row .val{color:var(--w13-teal)}
+body .contract-card{border-color:rgba(255,181,46,.55)}
+body .contract-card .cd{color:var(--w13-dim)}
+body .payout-count{color:var(--w13-muted)}
+
+/* Runtime-injected cards (W2 contracts / W3 maps / W7 ship) */
+body .w2-contract,body .w3-map-card,body .dest-card{
+  background:linear-gradient(180deg,rgba(24,20,15,.96),
+                             rgba(11,10,8,.96));
+  border:1px solid rgba(232,224,208,.28);color:var(--w13-text);
+  box-shadow:var(--w13-inset),0 10px 24px rgba(0,0,0,.45);
+  transition:border-color .15s ease,transform .15s ease;
+  text-align:left;
+}
+body .w2-contract:hover,body .w3-map-card:hover,body .dest-card:hover{
+  border-color:rgba(87,242,216,.75);transform:translateY(-2px);
+}
+body .w2-contract.selected,body .w3-map-card.on,body .dest-card.on{
+  border-color:var(--w13-amber);
+  box-shadow:inset 3px 0 0 var(--w13-amber),
+             0 0 18px rgba(255,181,46,.16);
+}
+body .w2-contract span,body .w3-map-card .md,body .dest-card .dd{
+  color:var(--w13-dim);
+}
+body .w3-map-card .mn,body .dest-card .dn{color:var(--w13-bone)}
+body .dest-card .ds{color:var(--w13-muted)}
+body .dest-card .dm{color:#ffd9a0}
+body .dest-card .vote{color:var(--w13-teal)}
+body .ship-btn{
+  background:linear-gradient(180deg,rgba(16,44,54,.96),
+                             rgba(7,24,30,.96));
+  border:1px solid rgba(127,232,242,.75);color:#e8fbfc;
+  font-family:var(--w13-mono);letter-spacing:.1em;
+  box-shadow:var(--w13-inset),0 8px 20px rgba(0,0,0,.45);
+}
+body .ship-btn:hover{border-color:#b6f4ff;color:#fff}
+body .ship-btn.land{
+  background:linear-gradient(180deg,rgba(84,30,10,.96),
+                             rgba(46,16,5,.96));
+  border-color:#ff8a5c;color:#ffe2d2;
+}
+body .ship-btn:disabled{opacity:.5}
+body #ship-top,body #ship-crew,body #ship-keys,body #ship-prompt{
+  background:linear-gradient(180deg,rgba(8,18,22,.88),
+                             rgba(4,10,13,.88));
+  border:1px solid rgba(127,232,242,.4);color:var(--w13-text);
+  box-shadow:var(--w13-inset),0 10px 26px rgba(0,0,0,.5);
+  backdrop-filter:blur(6px);
+}
+body #ship-top .t{color:#7fe8f2}
+body #ship-top .s{color:var(--w13-dim)}
+
+/* =====================================================================
+   HUD — readable in a beam, invisible otherwise
+   Plates get slightly more opaque + blur so text survives bright
+   flashlight spill; nothing here adds glow to the 3D world.
+   ===================================================================== */
+body .hud-plate{
+  background:linear-gradient(180deg,rgba(18,15,11,.78),
+                             rgba(6,5,4,.68));
+  border:1px solid rgba(232,224,208,.2);
+  border-top:2px solid rgba(255,181,46,.6);
+  box-shadow:var(--w13-inset),0 10px 26px rgba(0,0,0,.42);
+  backdrop-filter:blur(6px);
+}
+body #hud-location{left:var(--w13-safe-l);top:var(--w13-safe-t);
+  font-size:12.5px}
+body #hud-location b{color:var(--w13-amber)}
+body #hud-location span{color:var(--w13-dim)}
+body #hud-minerals{right:var(--w13-safe-r);top:var(--w13-safe-t)}
+body #hud-minerals .label{color:var(--w13-dim);font-size:11.5px}
+body #hud-minerals .count{
+  color:var(--w13-teal);
+  text-shadow:0 0 16px rgba(87,242,216,.28),0 2px 8px #000;
+}
+body #hud-minerals .count small{color:var(--w13-muted)}
+body #hud-minerals .sub{color:var(--w13-muted);font-size:11px}
+body #hud-minerals.quota-met .count{color:var(--w13-green)}
+body #quota-track{
+  height:6px;background:rgba(232,224,208,.18);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.7);
+}
+body #quota-bar{
+  background:linear-gradient(90deg,#159a86,var(--w13-teal));
+  box-shadow:0 0 10px rgba(87,242,216,.45);
+}
+body #hud-timer-wrap{top:var(--w13-safe-t)}
+body #hud-timer{
+  color:var(--w13-bone);text-shadow:0 2px 10px #000;
+}
+body #hud-timer-wrap .label{color:var(--w13-muted);font-size:10.5px}
+body #hud-objective{color:var(--w13-dim);font-size:12.5px}
+body #hud-objective b{color:var(--w13-teal)}
+body #objective-extra{color:var(--w13-muted)}
+body #danger{
+  left:var(--w13-safe-l);font-size:12px;color:var(--w13-amber);
+  text-shadow:0 2px 8px #000;
+}
+body #danger.hunting{color:#ff8a5c}
+body #bank-float{text-shadow:0 0 14px rgba(46,255,168,.4),0 2px 10px #000}
+
+/* Crosshair / prompt / toast */
+body #crosshair::before,body #crosshair::after{
+  background:rgba(255,248,228,.95);
+  box-shadow:0 0 0 1px rgba(0,0,0,.65),0 0 6px #000;
+}
+body #crosshair.hot::before,body #crosshair.hot::after{
+  background:var(--w13-teal);
+  box-shadow:0 0 0 1px rgba(0,0,0,.65),0 0 10px rgba(87,242,216,.7);
+}
+body #prompt{
+  background:linear-gradient(180deg,rgba(10,14,13,.9),
+                             rgba(5,8,7,.9));
+  border:1px solid rgba(87,242,216,.65);color:#eafffa;
+  box-shadow:var(--w13-inset),0 12px 30px rgba(0,0,0,.55);
+  font-size:14.5px;padding:11px 18px;
+  max-width:min(92vw,560px);white-space:normal;text-align:center;
+}
+body #prompt .key{
+  background:linear-gradient(180deg,#8ffce9,var(--w13-teal));
+  color:#04231d;box-shadow:0 2px 0 #0d6b5c;
+}
+body #toast{
+  color:#ffe9b0;font-size:15.5px;
+  text-shadow:0 2px 4px #000,0 0 18px rgba(255,181,46,.25);
+}
+body .tip-toast{
+  background:linear-gradient(180deg,rgba(8,16,11,.94),
+                             rgba(4,10,6,.94));
+  border:1px solid rgba(87,242,216,.55);color:#e8ffe0;
+  box-shadow:var(--w13-shadow);font-size:14px;
+}
+
+/* Meters: segmented tracks read at a glance in peripheral vision */
+body #hud-bottom-left{left:var(--w13-safe-l)}
+body .meter .label{color:var(--w13-dim);font-size:10.5px}
+body .meter .label span:last-child{color:var(--w13-bone)}
+body .meter-track{
+  height:8px;background:rgba(232,224,208,.16);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.8);
+  -webkit-mask-image:repeating-linear-gradient(90deg,#000 0 14px,
+                                              transparent 14px 16px);
+          mask-image:repeating-linear-gradient(90deg,#000 0 14px,
+                                              transparent 14px 16px);
+}
+body .meter.low .label{color:#ffab91}
+body #controls-hint{color:var(--w13-muted);font-size:11.5px}
+body #controls-hint b{color:var(--w13-bone)}
+body #carrying{right:var(--w13-safe-r);font-size:12.5px}
+body #carrying small{color:var(--w13-muted)}
+body #gear-hud{right:var(--w13-safe-r);color:var(--w13-dim)}
+body #gear-hud .spent{color:var(--w13-muted)}
+
+/* Crew / chat / downed / progress */
+body #crew-hud{left:var(--w13-safe-l)}
+body .crew-hud-row .nm{color:var(--w13-text);
+  text-shadow:0 1px 4px #000}
+body .crew-hud-row .hp-track{
+  height:7px;background:rgba(232,224,208,.22);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.8);
+}
+body .crew-hud-row .tag{color:var(--w13-amber)}
+body .crew-hud-row.dead .nm{color:var(--w13-muted)}
+body #chat-log{left:var(--w13-safe-l)}
+body #chat-log .chat-line{
+  background:linear-gradient(180deg,rgba(14,12,9,.82),
+                             rgba(7,6,5,.82));
+  border-left:3px solid var(--w13-amber);color:var(--w13-text);
+  box-shadow:0 6px 18px rgba(0,0,0,.4);font-size:13.5px;
+}
+body #chat-log .chat-line.system{
+  border-left-color:var(--w13-teal);color:var(--w13-dim);
+}
+body #chat-input-wrap{left:var(--w13-safe-l)}
+body #chat-input{
+  background:rgba(4,3,2,.95);border:1px solid var(--w13-amber);
+  color:var(--w13-bone);caret-color:var(--w13-amber);min-height:48px;
+}
+body #downed-banner{
+  color:#ffab91;
+  text-shadow:0 2px 6px #000,0 0 22px rgba(255,90,60,.35);
+}
+body #downed-banner small{color:#ffe3d6}
+body #extract-track,body #revive-track{
+  height:12px;background:rgba(232,224,208,.18);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.8);
+}
+body #extract-bar,body #revive-bar{
+  background:linear-gradient(90deg,#12d97e,var(--w13-green));
+  box-shadow:0 0 12px rgba(46,255,168,.5);
+}
+body #intro-card .card{
+  background:linear-gradient(180deg,rgba(8,6,4,.82),
+                             rgba(8,6,4,.55));
+  border-top:2px solid rgba(255,181,46,.65);
+  border-bottom:2px solid rgba(255,181,46,.65);
+  box-shadow:var(--w13-shadow);
+}
+body #boot-screen{background:#040302}
+body #boot-track{height:8px;border-color:rgba(255,181,46,.55)}
+body #boot-label{color:var(--w13-muted)}
+
+/* Touch: same geometry, stronger plates, 44px+ everywhere */
+body .touch-btns button,body #touch-pause{
+  background:linear-gradient(180deg,rgba(24,20,15,.78),
+                             rgba(10,9,7,.78));
+  border:2px solid rgba(232,224,208,.5);color:var(--w13-bone);
+  box-shadow:var(--w13-inset),0 8px 20px rgba(0,0,0,.5);
+  backdrop-filter:blur(4px);
+}
+body .touch-btns button.on{
+  background:linear-gradient(180deg,var(--w13-amber-hi),
+                             var(--w13-amber));
+  color:#1c1200;border-color:rgba(28,18,0,.6);
+}
+body #joystick{
+  border:2px solid rgba(232,224,208,.45);
+  background:radial-gradient(circle,rgba(20,17,12,.35),
+                             rgba(10,9,7,.55));
+  box-shadow:inset 0 0 24px rgba(0,0,0,.6);
+}
+body #joystick-knob{
+  background:radial-gradient(circle at 35% 30%,#ffd27a,
+                             var(--w13-amber) 60%,#c07f10);
+  box-shadow:0 6px 16px rgba(0,0,0,.6),
+             inset 0 1px 0 rgba(255,255,255,.55);
+}
+
+/* =====================================================================
+   RESPONSIVE — shrink type/padding, never move the furniture
+   (existing breakpoints already reposition; W13 only refines)
+   ===================================================================== */
+@media (max-width:900px){
+  body .hq-panel{padding-left:2px;padding-right:2px}
+  body #hud-timer{font-size:26px}
+  body #hud-minerals .count{font-size:26px}
+}
+@media (max-width:760px){
+  body .brief{font-size:15.5px}
+  body .big-btn{padding:15px 34px;font-size:16px}
+  body #prompt{font-size:13.5px;top:calc(50% + 52px)}
+  body #toast{font-size:14px;top:19%}
+  body .meter{width:150px}
+  body #crew-hud{min-width:172px}
+  body .setting-row input[type=range]{width:118px}
+  body .controls-grid{grid-template-columns:1fr 1fr}
+}
+@media (max-width:560px){
+  body .overlay{padding:12px}
+  body .mp-row{flex-direction:column;align-items:stretch}
+  body #mp-name,body #mp-code-input{width:100%}
+  body .mp-btn{width:100%}
+  body .lobby-actions .big-btn,body .lobby-actions .ghost-btn{
+    width:100%;
+  }
+  body .controls-grid{grid-template-columns:1fr}
+  body .setting-row{flex-wrap:wrap}
+  body .setting-row input[type=range]{flex:1;width:auto}
+  body #hud-objective{font-size:11.5px}
+}
+@media (max-height:860px){
+  /* pause overlay is dense; keep the 44px floor, trim paint only */
+  body #pause-overlay .settings-panel{padding-top:8px}
+  body #pause-overlay .setting-row{margin-bottom:4px}
+}
+@media (pointer:coarse){
+  body .hud-plate{backdrop-filter:blur(3px)}
+  body #chat-log .chat-line{font-size:13px}
+}
+
+/* Low-graphics escape hatch: integrator may set
+   document.body.dataset.gfx = GFX.quality() — blur is the first
+   thing to drop on weak GPUs. Harmless if never set. */
+body[data-gfx="low"] .hud-plate,
+body[data-gfx="low"] #ship-top,body[data-gfx="low"] #ship-crew,
+body[data-gfx="low"] .touch-btns button{
+  backdrop-filter:none;
+}
+
+/* =====================================================================
+   MOTION / CONTRAST PREFERENCES
+   ===================================================================== */
+@media (prefers-reduced-motion:reduce){
+  body .store-card,body .w2-contract,body .w3-map-card,
+  body .dest-card,body .big-btn,body .ghost-btn,body .mp-btn,
+  body .buy-btn,body #quota-bar,body .meter-bar{
+    transition:none!important;
+  }
+  body .store-card:hover,body .w2-contract:hover,
+  body .w3-map-card:hover,body .dest-card:hover,
+  body .big-btn:hover{transform:none!important}
+  body #hud-minerals.pop{animation:none!important}
+}
+@media (forced-colors:active){
+  body .hud-plate,body .store-card,body .hq-stat,body .mp-block,
+  body .settings-panel,body .crew-row,body #prompt{
+    border:1px solid CanvasText;
+    box-shadow:none;backdrop-filter:none;
+  }
+  body :focus-visible{outline:3px solid Highlight!important}
+}
+
 </style>
 </head>
 <body>
@@ -711,7 +1331,7 @@
       Loot does <b>not</b> glow — if your beam is not on it, you will walk past it. Batteries are blue when lit. Every hazard has a rule; learn it and you can survive it.</p>
     <p class="brief" style="font-size:14.5px;"><b style="color:#ff8a5c;">The Foreman</b> hunts what he sees and hears.
       Break line of sight and stay quiet. Others are down there. HQ logs what is known about them.</p>
-    <div class="version-tag" id="version-tag">WAVE 12 · BUILD 1.12.1 · PROTOCOL 3</div>
+    <div class="version-tag" id="version-tag">WAVE 13 · BUILD 2.0.0 · PROTOCOL 3</div>
     <div class="mission-tag" id="start-progress">DAY 1 · BANK $0 · QUOTA $500 IN 6:00</div>
     <button id="play-btn" class="big-btn" type="button">▶&nbsp; ENTER HQ (SOLO)</button>
     <div id="lock-error"></div>
@@ -11334,7 +11954,7 @@ var GFX = (function () {
     });
     autoTune(dt);
     if (QUALITY === "low") { renderer.setRenderTarget(null); renderer.render(scene, camera); }
-    else renderPost(now);
+    else if (!(window.DeadShiftW13 && DeadShiftW13.render(now, QUALITY))) renderPost(now);
   }
   return { init: init, render: render, dressCrew: dressCrew, quality: function () { return QUALITY; }, cycle: cycleQuality, inited: function () { return inited; } };
 })();
@@ -15762,7 +16382,7 @@ var W3 = (function () {
    Local-only features; nothing here touches the wire format.
    ===================================================================== */
 var W4 = (function () {
-  var VERSION = "WAVE 12 · BUILD 1.12.1 · PROTOCOL 3";
+  var VERSION = "WAVE 13 · BUILD 2.0.0 · PROTOCOL 3";
   function $(id) { return document.getElementById(id); }
   function safe(fn) { try { return fn(); } catch (e) { if (window.console) console.error(e); } }
   function esc(s) { return String(s).replace(/[<>&"]/g, ""); }
@@ -16379,13 +16999,14 @@ var W4 = (function () {
       "monster wrangling: the Company. Field testing: the crew. The Foreman, the " +
       "Auditor, the Hush, the Moth, the Surgeon, the Static and the Tallyman appear courtesy of " +
       "the deep.</p>" +
-      "<p>Built with Three.js and PeerJS. Every texture, model and note of music is " +
+      "<p>Built with Three.js (MIT) and PeerJS. Visual techniques reimplemented in-house after studying pmndrs/postprocessing, paper-design/shaders, drei and threejs-skills; no third-party shader code copied. Every texture, model and note of music is " +
       "procedurally generated in your browser — no downloads, no accounts, no tracking.</p>" +
       "<p class='dim'>" + VERSION + " · Solo or crew of up to four · " +
       "The company thanks you for your shift.</p>";
   }
   function changelogHTML() {
     return "<h2>CHANGELOG</h2>" +
+      "<h4>WAVE 13 · BUILD 2.0.0 — PRO</h4><p>Massive visual revamp: soft-knee HDR bloom that never makes loot glow, dithered pitch-black (no banding), peripheral focus blur, volumetric flashlight cone, fresnel hologram and planet shaders, procedural PBR normal/roughness/metalness for panels, rust, ice and fabric, tighter shadows, and a redesigned industrial menu/HUD. Grain only on Atmosphere High; flash-reduce steadies everything. Still pitch dark. Loot still does not glow. Dust still Low.</p>" +
       "<h4>WAVE 12 · BUILD 1.12.1 — QA FIX PASS</h4><p>Five-audit bugfix sweep: landing can no longer strand you without controls (drag-look fallback), flash-reduce now steadies every event strobe, save import validates and sanitizes (settings, binds, achievements, cosmetics) and restore swaps with the backup slot, captions queue by priority and show while muted, music stops scheduling silent layers, career/challenge/directive credit is paid-only with personal-share loot, co-op movement/cargo/vault/shove fairness hardened, UV torch moved to <b>I</b> (U is shove), monsters face their heading and recheck hits, the motion sensor only sees moving things, and signal static really garbles the sensor. Still pitch dark, loot still does not glow, dust still Low by default.</p>" +
       "<h4>WAVE 12 · BUILD 1.12.0 — CAREER</h4><p>Daily and weekly crew challenges (seeded, same for every crew, local bests), 54 achievements, a full career record, earn-only cosmetics (suit patterns, cabin decor, titles), Glass Deep prestige, shareable end-of-shift report cards, a perf floor that holds frame rate, and launch polish. Still pitch dark. Loot still does not glow. No accounts, no server leaderboard.</p>" +
       "<h4>WAVE 11 · BUILD 1.11.0 — THE GLASS DEEP</h4><p>A fourth destination: a polar ice mine, Hazard VI, +35% payout and +15% quota — frozen falls, a black-ice lake, the crew still in the walls, and a secret Thaw Pocket. The Tallyman joins the roster: it counts unbanked loot, not people, so drop the pile, bank small, or ping beside it. New salvage — fragile Prisms, very heavy Coils, rotting Samples — plus Dead Air and Cold Chain contracts and a UV torch (U) that reveals handprints and loot stencils. Still pitch dark. Loot still does not glow.</p>" +
@@ -30026,7 +30647,7 @@ var W11GLUE = (function () {
    ===================================================================== */
 var W12 = (function () {
   "use strict";
-  var VERSION = "WAVE 12 · BUILD 1.12.1 · PROTOCOL 3";
+  var VERSION = "WAVE 13 · BUILD 2.0.0 · PROTOCOL 3";
   function safe(fn, fb) { try { return fn(); } catch (e) { return fb; } }
   function esc(s) { return String(s == null ? "" : s).replace(/[<>&"]/g, ""); }
   function $(id) { return document.getElementById(id); }
@@ -30818,6 +31439,2093 @@ var W12 = (function () {
   return window.DeadShiftW12;
 })();
 
+
+/* ===== WAVE 13 PRO ===== */
+/* =====================================================================
+   WAVE 13 · MATERIALS / ENVIRONMENT POLISH (protocol 3 unchanged)
+   ---------------------------------------------------------------------
+   WHAT THIS IS
+   A visual-only material upgrade pass for DEAD SHIFT's single-file
+   Three.js build. It does NOT touch colliders, navigation, loot,
+   damage, timers, networking, save data or the wire protocol.
+
+   WHY IT EXISTS (from inspecting index.html, build 1.12.1)
+   The game already has a good procedural PBR library: TEXLIB
+   (rock / dirt / wood / grime / plate / crate / fabric / water) plus
+   pbrMat() and the shared MAT table, and GFX.detail() already gives
+   flat-coloured MeshStandardMaterials a grime/fabric map. The gaps
+   this module fills are the ones that pass cannot reach:
+
+     1. panelTexture() walls/floors (station wallMat/floorMat,
+        derelict rustMat/deckMat, glass iceWall) have a colour map
+        but NO normalMap / roughnessMap, so the flashlight beam
+        slides over them flat. W13 adds matching normal + ORM only,
+        keeping the original map and colour (map identity intact).
+     2. Transparent ice (glass iceMat / deepIceMat) is skipped by
+        GFX.detail() because it is transparent. W13 gives ice a
+        fracture/bubble normal + roughness variation so the beam
+        glints and catches, without touching opacity or emissive.
+     3. TEXLIB.fabric has no roughnessMap; flat suit/canvas/blanket
+        colours get a real weave (threads + stitching) instead.
+     4. Rust is only a tint over grime today. W13 rust has pitting,
+        blotch breakup and a metalness mask, so rust patches go
+        dielectric while bare metal stays metallic in the beam.
+     5. scene.environmentIntensity is 0.07 (pitch dark by design),
+        so metals read black except for direct specular. W13 sets a
+        modest per-class envMapIntensity so panel/ice/rust separate
+        from rock/fabric without raising ambient light at all.
+
+   PITCH-DARK RULES HONOURED
+   - No emissive is added or raised. Loot still does not glow:
+     flatShading materials (minerals/crystals) and anything with
+     emissiveIntensity > 0.25 (screens, leak strips, flame, bulbs,
+     padGlow, spill, glassShard) are skipped entirely.
+   - No fog / background / exposure / hemi / ambient changes.
+   - Colour maps are luminance-centred multipliers (~0.93 mean)
+     and the material colour is compensated by 1/mean, so a suit,
+     barrel or wall keeps its authored colour; only surface
+     breakup is added. Disable with { compensate:false }.
+
+   INTEGRATION (exact anchors in index.html)
+   1. Paste this whole file inside the main IIFE, after the W12
+      block (window.DeadShiftW12 = {...}) and before the render
+      loop starts. It uses closure access to: THREE, scene,
+      renderer, camera, flashlight, TEXLIB, MAT, softwareGL,
+      gameState. Every access is guarded, so it also runs if some
+      of those are missing (it just does less).
+   2. Call it once, after GFX.init() so GFX.detail() has run and
+      W13 can swap its grime/fabric assignments for the better
+      sets. The existing idle hook is the cleanest anchor:
+
+        var baseEnsureGFX = window.__dsEnsureGFX;
+        window.__dsEnsureGFX = function () {
+          if (baseEnsureGFX) baseEnsureGFX();
+          try { W13.initAsync(); } catch (e) { console.error(e); }
+        };
+
+      (window.__dsEnsureGFX is defined right after the GFX block
+      and already called from requestIdleCallback / resetGame /
+      ship entry, so this also covers late-built map groups.
+      W13.initAsync() generates one texture set per idle slice
+      (all five synchronously would hitch the menu for ~2s at
+      high quality) and is idempotent; repeat calls are cheap
+      unless new materials appeared, which applyTo() picks up.)
+      Order is not fragile: if W13 runs BEFORE GFX.init(), the
+      flat-colour path upgrades first and GFX.detail() then skips
+      those materials because they already have a map.
+   3. Optional, for things built after init (crew models, loot
+      carry visuals, W11 monsters): call W13.applyTo(group) where
+      the group is created, e.g. next to GFX.dressCrew(entry.model)
+      or inside the LOOT_TYPES build wrapper GFX.init installs.
+      Protections (emissive / flatShading / transparent) make this
+      safe on characters and loot.
+   4. Optional shadow gating in the animate loop:
+        W13.tick();   // only re-renders the flashlight shadow map
+                      // while the torch is on and in play
+      Only call this if nothing else needs per-frame shadow
+      updates: flashlight is the only shadow-casting light in the
+      game (verified: the only `.castShadow` on a light), and it
+      is parented to camera, so it moves every frame the torch
+      is on. tick() therefore saves work in menus / torch-off,
+      not during play. Skip it if in doubt; tuneShadows() alone
+      is the safe win.
+   5. Instancing/merging are OPT-IN and report-first:
+        console.log(W13.audit(scene));            // draw-call audit
+        W13.instanceRepeated(scene, { dryRun:true });
+        W13.instanceRepeated(scene);              // actually convert
+      Originals are hidden (visible=false), never removed, so
+      colliders/logic referencing them keep working. See the
+      notes above instanceRepeated() before enabling.
+
+   API
+     W13.init(opts)            applyTo(scene) + tuneShadows()
+     W13.applyTo(root, opts)   material upgrade pass -> report
+     W13.restore(root)         undo applyTo (originals kept)
+     W13.classify(mat, ctx)    'rock'|'panel'|'ice'|'rust'|'fabric'|null
+     W13.sets()                lazily generated texture sets
+     W13.makeSet(name, size)   force-generate one set (tests/tools)
+     W13.tuneShadows(opts)     flashlight shadow tuning
+     W13.tick()                optional shadow autoUpdate gating
+     W13.audit(root)           mesh/draw/triangle/material census
+     W13.instanceRepeated(root, opts)
+     W13.mergeMeshes(meshes, opts)  manual BufferGeometry merge
+     W13.report()              last applyTo report
+   ===================================================================== */
+var W13 = (function () {
+  "use strict";
+  if (typeof window !== "undefined" && window.DeadShiftW13Mat)
+    return window.DeadShiftW13Mat;
+
+  var VERSION = "WAVE 13 · MATERIALS · PROTOCOL 3";
+
+  function safe(fn, fb) { try { return fn(); } catch (e) { return fb; } }
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function smooth(a, b, v) {
+    var t = clamp((v - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+  // Direct closure refs, resolved lazily so paste order is forgiving.
+  // Explicit typeof checks (no eval: CSP-safe, minifier-safe). When
+  // pasted inside the main IIFE these read the game's own bindings;
+  // standalone they read globals of the same name, if any.
+  function ref(name) {
+    switch (name) {
+      case "THREE": return typeof THREE !== "undefined" ? THREE : undefined;
+      case "scene": return typeof scene !== "undefined" ? scene : undefined;
+      case "renderer":
+        return typeof renderer !== "undefined" ? renderer : undefined;
+      case "camera": return typeof camera !== "undefined" ? camera : undefined;
+      case "flashlight":
+        return typeof flashlight !== "undefined" ? flashlight : undefined;
+      case "TEXLIB": return typeof TEXLIB !== "undefined" ? TEXLIB : undefined;
+      case "softwareGL":
+        return typeof softwareGL !== "undefined" ? softwareGL : undefined;
+      case "gameState":
+        return typeof gameState !== "undefined" ? gameState : undefined;
+      case "flashOn":
+        return typeof flashOn !== "undefined" ? flashOn : undefined;
+      case "GFX": return typeof GFX !== "undefined" ? GFX : undefined;
+      default: return undefined;
+    }
+  }
+
+  /* =================================================================
+     1. PROCEDURAL PBR TEXTURE GENERATION
+     Tileable value-noise fbm + cellular cracks (same family of
+     techniques as TEXLIB, independently written), height field ->
+     Sobel normal map with wrapped edges, and a packed ORM texture:
+     G = roughness, B = metalness (Three.js samples roughnessMap.g
+     and metalnessMap.b, so one texture serves both slots).
+     Colour maps are sRGB; normal/ORM are linear (no colourSpace).
+     Sets are generated LAZILY, only when a material needs them,
+     so a quarry-only session never pays for ice.
+     ================================================================= */
+
+  function rng(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /* Tileable value noise: lattice wraps, smoothstep interpolation.
+     Axis tables are precomputed once per call — this runs over
+     every texel of every octave, so it is the hot path. */
+  function axisTable(N, cells) {
+    var idx0 = new Int32Array(N), idx1 = new Int32Array(N);
+    var frac = new Float32Array(N);
+    for (var i = 0; i < N; i++) {
+      var f = i / N * cells, i0 = Math.floor(f), t = f - i0;
+      idx0[i] = i0 % cells; idx1[i] = (i0 + 1) % cells;
+      frac[i] = t * t * (3 - 2 * t);
+    }
+    return { i0: idx0, i1: idx1, t: frac };
+  }
+  function noise(N, cells, seed) {
+    var R = rng(seed), lat = new Float32Array(cells * cells);
+    var out = new Float32Array(N * N), i;
+    for (i = 0; i < lat.length; i++) lat[i] = R();
+    var ax = axisTable(N, cells), ay = axisTable(N, cells);
+    for (var y = 0; y < N; y++) {
+      var r0 = ay.i0[y] * cells, r1 = ay.i1[y] * cells, ty = ay.t[y];
+      var row = y * N;
+      for (var x = 0; x < N; x++) {
+        var tx = ax.t[x];
+        var a = lat[r0 + ax.i0[x]], b = lat[r0 + ax.i1[x]];
+        var c = lat[r1 + ax.i0[x]], d = lat[r1 + ax.i1[x]];
+        out[row + x] = lerp(lerp(a, b, tx), lerp(c, d, tx), ty);
+      }
+    }
+    return out;
+  }
+  function fbm(N, cells, oct, seed) {
+    var out = new Float32Array(N * N), amp = 1, tot = 0, i, o;
+    for (o = 0; o < oct; o++) {
+      var n = noise(N, Math.min(cells << o, Math.max(8, N >> 2)),
+                    seed + o * 131);
+      for (i = 0; i < out.length; i++) out[i] += n[i] * amp;
+      tot += amp; amp *= 0.55;
+    }
+    for (i = 0; i < out.length; i++) out[i] /= tot;
+    return out;
+  }
+  /* Anisotropic streaks: noise stretched along one axis (brushed
+     metal, rust weeping, ice flow lines). cellsX/cellsY differ. */
+  function streaks(N, cellsX, cellsY, seed) {
+    var R = rng(seed), lat = new Float32Array(cellsX * cellsY);
+    var out = new Float32Array(N * N), i;
+    for (i = 0; i < lat.length; i++) lat[i] = R();
+    var ax = axisTable(N, cellsX), ay = axisTable(N, cellsY);
+    for (var y = 0; y < N; y++) {
+      var r0 = ay.i0[y] * cellsX, r1 = ay.i1[y] * cellsX, ty = ay.t[y];
+      var row = y * N;
+      for (var x = 0; x < N; x++) {
+        var tx = ax.t[x];
+        var a = lat[r0 + ax.i0[x]], b = lat[r0 + ax.i1[x]];
+        var c = lat[r1 + ax.i0[x]], d = lat[r1 + ax.i1[x]];
+        out[row + x] = lerp(lerp(a, b, tx), lerp(c, d, tx), ty);
+      }
+    }
+    return out;
+  }
+  /* Tileable cellular (Worley) field: edge = F2-F1 (crack lines),
+     id = per-cell random value, f1 = distance to nearest point. */
+  function cells(N, count, seed, warp) {
+    var R = rng(seed), pts = [], i;
+    for (i = 0; i < count * count; i++) pts.push([R(), R(), R()]);
+    var wx = warp ? fbm(N, 5, 3, seed + 7) : null;
+    var wy = warp ? fbm(N, 5, 3, seed + 13) : null;
+    var edge = new Float32Array(N * N), id = new Float32Array(N * N);
+    var f1 = new Float32Array(N * N);
+    for (var y = 0; y < N; y++) for (var x = 0; x < N; x++) {
+      var k = y * N + x;
+      var px = x / N * count + (wx ? (wx[k] - 0.5) * 1.5 : 0);
+      var py = y / N * count + (wy ? (wy[k] - 0.5) * 1.5 : 0);
+      var cx = Math.floor(px), cy = Math.floor(py);
+      var d1 = 9, d2 = 9, v = 0;
+      for (var oy = -1; oy <= 1; oy++) for (var ox = -1; ox <= 1; ox++) {
+        var gx = ((cx + ox) % count + count) % count;
+        var gy = ((cy + oy) % count + count) % count;
+        var p = pts[gy * count + gx];
+        var dx = cx + ox + p[0] - px, dy = cy + oy + p[1] - py;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        if (d < d1) { d2 = d1; d1 = d; v = p[2]; }
+        else if (d < d2) d2 = d;
+      }
+      edge[k] = d2 - d1; id[k] = v; f1[k] = d1;
+    }
+    return { edge: edge, id: id, f1: f1 };
+  }
+  /* Cellular fields are the expensive part (9 point checks per
+     texel) and their features are soft, so generate at half
+     resolution and bilinear-upsample with wrapping. Vein/pit
+     sharpness is recovered via normal strength. */
+  function upsample(src, M, N) {
+    if (M === N) return src;
+    var out = new Float32Array(N * N);
+    for (var y = 0; y < N; y++) {
+      var fy = y / N * M - 0.5, y0 = Math.floor(fy), ty = fy - y0;
+      var ya = ((y0 % M) + M) % M, yb = (ya + 1) % M;
+      for (var x = 0; x < N; x++) {
+        var fx = x / N * M - 0.5, x0 = Math.floor(fx), tx = fx - x0;
+        var xa = ((x0 % M) + M) % M, xb = (xa + 1) % M;
+        out[y * N + x] = lerp(
+          lerp(src[ya * M + xa], src[ya * M + xb], tx),
+          lerp(src[yb * M + xa], src[yb * M + xb], tx), ty);
+      }
+    }
+    return out;
+  }
+  function cellsHi(N, count, seed, warp) {
+    var M = Math.max(64, N >> 1);
+    var c = cells(M, count, seed, warp);
+    return { edge: upsample(c.edge, M, N), id: upsample(c.id, M, N),
+             f1: upsample(c.f1, M, N) };
+  }
+
+  function canvasOf(N, fill) {
+    var c = document.createElement("canvas");
+    c.width = c.height = N;
+    var ctx = c.getContext("2d");
+    var img = ctx.createImageData(N, N), d = img.data;
+    for (var i = 0; i < N * N; i++) {
+      var p = fill(i);
+      d[i * 4] = clamp(p[0], 0, 255);
+      d[i * 4 + 1] = clamp(p[1], 0, 255);
+      d[i * 4 + 2] = clamp(p[2], 0, 255);
+      d[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    return c;
+  }
+  function texOf(canvas, srgb, repeat, aniso) {
+    var THREE = ref("THREE");
+    var t = new THREE.CanvasTexture(canvas);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    if (srgb && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+    t.repeat.set(repeat, repeat);
+    t.anisotropy = aniso;
+    return t;
+  }
+  /* Height -> tangent-space normal, Sobel-ish central differences
+     with wrapped sampling so the map tiles seamlessly. */
+  function normalCanvas(N, h, strength) {
+    return canvasOf(N, function (i) {
+      var x = i % N, y = (i / N) | 0;
+      var dx = (h[y * N + (x + 1) % N] - h[y * N + (x + N - 1) % N]) * strength;
+      var dy = (h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x]) * strength;
+      var l = Math.sqrt(dx * dx + dy * dy + 1);
+      return [(-dx / l * 0.5 + 0.5) * 255,
+              (dy / l * 0.5 + 0.5) * 255,
+              (1 / l * 0.5 + 0.5) * 255];
+    });
+  }
+
+  /* Texture size follows the same stored quality TEXLIB reads
+     (localStorage deadShiftGfx) and the softwareGL flag, so W13
+     never makes a low-end machine generate 512px sets. */
+  function texSize() {
+    if (ref("softwareGL")) return 192;
+    var g = safe(function () {
+      return window.localStorage.getItem("deadShiftGfx");
+    }, null);
+    return g === "low" ? 192 : g === "medium" ? 256 : 384;
+  }
+  function anisotropy() {
+    var renderer = ref("renderer");
+    var max = safe(function () {
+      return renderer.capabilities.getMaxAnisotropy();
+    }, 4) || 4;
+    var cap = ref("softwareGL") ? 2 : texSize() >= 384 ? 8 : 4;
+    return Math.min(max, cap);
+  }
+
+  /* Each builder returns field functions; buildSet() rasterises.
+     col(i) -> [r,g,b] multiplier around ~237 (mean ~0.93)
+     rough(i) -> 0..1 normalised (material scalar still applies)
+     metal(i) -> 0..1 mask or null (no metalnessMap)
+     height field h, normal strength, repeat, tuning scalars.     */
+  var BUILDERS = {
+
+    /* Fractured quarry rock: strata bands warped by fbm, two
+       scales of cellular cracks, mineral speckle. For flat rock /
+       stone colours and Dodecahedron/Icosahedron/Cone props that
+       GFX.detail() would otherwise give fabric. MAT.rock/floor/
+       ceil (vertexColors shell) are never touched. */
+    rock: function (N) {
+      var a = fbm(N, 4, 5, 1103), b = fbm(N, 18, 4, 1201);
+      var cr = cellsHi(N, 6, 1301, true), cr2 = cellsHi(N, 15, 1409, true);
+      var tint = fbm(N, 3, 4, 1511), h = new Float32Array(N * N), i;
+      for (i = 0; i < N * N; i++) {
+        var y = (i / N) | 0;
+        var strata = 0.5 + 0.5 * Math.sin((y / N) * Math.PI * 14 + a[i] * 9);
+        h[i] = a[i] * 0.62 + b[i] * 0.34 + strata * 0.10 +
+               Math.min(1, cr.edge[i] * 3) * 0.07 +
+               Math.min(1, cr2.edge[i] * 4) * 0.03;
+      }
+      return {
+        h: h, strength: 8, repeat: 2, mean: 0.93,
+        normalScale: 0.9, env: 0.15, roughFloor: 0.85,
+        col: function (i) {
+          var k = 0.80 + b[i] * 0.34;
+          k *= 0.84 + 0.16 * clamp(cr.edge[i] * 8, 0, 1);   // crack shadow
+          var warm = smooth(0.45, 0.75, tint[i]);
+          return [237 * k * (0.94 + warm * 0.10),
+                  237 * k * (0.92 + warm * 0.03),
+                  237 * k * (0.90 - warm * 0.05)];
+        },
+        rough: function (i) {
+          return clamp(0.98 - smooth(0.6, 0.85, b[i]) * 0.25, 0.6, 1);
+        },
+        metal: null
+      };
+    },
+
+    /* Riveted industrial panel: 2x2 sub-panels, seams, rivets,
+       brushed-metal streaks, edge wear (roughness drops near
+       seams where hands/boots polish it), sparse rust freckles.
+       Near-white so station/ship painted colours survive. This is
+       the set added (normal+ORM only) to panelTexture() walls. */
+    panel: function (N) {
+      var a = fbm(N, 5, 5, 2101), brush = streaks(N, 90, 3, 2203);
+      var grime = fbm(N, 7, 4, 2309), pit = cellsHi(N, 26, 2411, false);
+      var h = new Float32Array(N * N), seam = new Float32Array(N * N);
+      var rivet = new Float32Array(N * N), i, x, y;
+      var half = N / 2;
+      for (y = 0; y < N; y++) for (x = 0; x < N; x++) {
+        i = y * N + x;
+        var mx = Math.min(x % half, half - (x % half));
+        var my = Math.min(y % half, half - (y % half));
+        var edge = Math.min(mx, my);
+        seam[i] = smooth(0, N * 0.016, edge);          // 0 in seam
+        var rx = Math.min(Math.abs(mx - N * 0.045), Math.abs(mx - (half - N * 0.045)));
+        var ry = Math.min(Math.abs(my - N * 0.045), Math.abs(my - (half - N * 0.045)));
+        var rd = Math.sqrt(rx * rx + ry * ry);
+        rivet[i] = smooth(N * 0.02, 0, rd);            // 1 on rivet
+        h[i] = seam[i] * 0.55 + rivet[i] * 0.5 + brush[i] * 0.05 +
+               a[i] * 0.08 - smooth(0.75, 0.95, grime[i]) * 0.06;
+      }
+      var freck = new Float32Array(N * N);
+      for (i = 0; i < N * N; i++)
+        freck[i] = smooth(0.72, 0.92, grime[i] + pit.id[i] * 0.18);
+      function freckle(i) { return freck[i]; }
+      return {
+        h: h, strength: 6, repeat: 1, mean: 0.94,
+        normalScale: 0.65, env: 0.55, roughFloor: 0.4,
+        col: function (i) {
+          var k = 0.88 + a[i] * 0.16 + brush[i] * 0.07;
+          k *= 0.72 + seam[i] * 0.28;                  // seam AO
+          k *= 1 + rivet[i] * 0.10;
+          var f = freckle(i) * 0.55;
+          return [lerp(240 * k, 196 * k, f),
+                  lerp(240 * k, 128 * k, f),
+                  lerp(240 * k, 84 * k, f)];
+        },
+        rough: function (i) {
+          var r = 0.52 + grime[i] * 0.4 + freckle(i) * 0.45;
+          r -= (1 - seam[i]) * 0.18;                   // polished edges
+          r -= rivet[i] * 0.15;
+          return clamp(r, 0.28, 1);
+        },
+        metal: function (i) {
+          return clamp(1 - freckle(i) * 0.95, 0.05, 1);
+        }
+      };
+    },
+
+    /* Glass Deep ice: cellular fracture veins (bright), trapped
+       bubbles, frost patches (rough, matte) against clear ice
+       (smooth, beam glint), faint flow streaks. Pale blue-white
+       multiplier; opacity/emissive of iceMat are left alone. */
+    ice: function (N) {
+      var a = fbm(N, 4, 4, 3109), frost = fbm(N, 6, 4, 3203);
+      var cr = cellsHi(N, 7, 3301, true), cr2 = cellsHi(N, 18, 3407, true);
+      var bub = cellsHi(N, 34, 3511, false);
+      var flow = streaks(N, 4, 40, 3607);
+      var h = new Float32Array(N * N), i;
+      var veinF = new Float32Array(N * N), frostF = new Float32Array(N * N);
+      for (i = 0; i < N * N; i++) {
+        veinF[i] = Math.max(smooth(0.10, 0.0, cr.edge[i]),
+                            smooth(0.07, 0.0, cr2.edge[i]) * 0.7);
+        frostF[i] = smooth(0.52, 0.78, frost[i]);
+      }
+      function vein(i) { return veinF[i]; }
+      function frostAmt(i) { return frostF[i]; }
+      for (i = 0; i < N * N; i++) {
+        h[i] = a[i] * 0.30 + flow[i] * 0.08 + vein(i) * 0.22 +
+               frostAmt(i) * 0.16 +
+               (bub.id[i] > 0.8 ? smooth(0.16, 0.0, bub.f1[i]) * 0.10 : 0);
+      }
+      return {
+        h: h, strength: 5, repeat: 2, mean: 0.96,
+        normalScale: 0.55, env: 0.9, roughFloor: 0.18,
+        col: function (i) {
+          var v = vein(i), f = frostAmt(i);
+          var k = 0.90 + a[i] * 0.12 + v * 0.16 + f * 0.10;
+          return [242 * k * (0.93 + f * 0.05),
+                  242 * k * (0.97 + f * 0.02),
+                  242 * k * 1.0];
+        },
+        rough: function (i) {
+          // clear ice stays glossy for the torch; frost/veins matte
+          return clamp(0.16 + frostAmt(i) * 0.72 + vein(i) * 0.4 +
+                       a[i] * 0.12, 0.08, 1);
+        },
+        metal: function (i) {
+          // slight metallic term keeps the specular streak tight
+          return clamp(0.55 - frostAmt(i) * 0.5, 0.05, 0.6);
+        }
+      };
+    },
+
+    /* Derelict rust: blotchy oxidation, pitting, weeping streaks.
+       Colour is a warm multiplier (deepens rust-coloured mats,
+       rusts grey steel); metalness mask kills metalness on oxide
+       so only bare patches glint. */
+    rust: function (N) {
+      var a = fbm(N, 5, 5, 4103), b = fbm(N, 14, 4, 4201);
+      var pit = cellsHi(N, 30, 4307, false);
+      var weep = streaks(N, 46, 3, 4409);
+      var h = new Float32Array(N * N), i;
+      var oxideF = new Float32Array(N * N);
+      for (i = 0; i < N * N; i++)
+        oxideF[i] = smooth(0.42, 0.72, a[i] * 0.75 + b[i] * 0.45);
+      function oxide(i) { return oxideF[i]; }
+      for (i = 0; i < N * N; i++) {
+        var p = pit.id[i] > 0.55 ? smooth(0.22, 0.0, pit.f1[i]) : 0;
+        h[i] = oxide(i) * (0.25 + b[i] * 0.4) - p * 0.35 +
+               weep[i] * 0.05 + a[i] * 0.06;
+      }
+      return {
+        h: h, strength: 7, repeat: 2, mean: 0.90,
+        normalScale: 0.85, env: 0.35, roughFloor: 0.7,
+        col: function (i) {
+          var o = oxide(i), k = 0.82 + b[i] * 0.3;
+          return [lerp(238 * k, 214 * k, o),
+                  lerp(238 * k, 138 * k, o),
+                  lerp(236 * k, 86 * k, o)];
+        },
+        rough: function (i) {
+          return clamp(0.45 + oxide(i) * 0.55 + b[i] * 0.15, 0.35, 1);
+        },
+        metal: function (i) {
+          return clamp(1 - oxide(i) * 0.97, 0.03, 1);
+        }
+      };
+    },
+
+    /* Suit/canvas fabric: plain weave threads, stitched seams,
+       fuzz. Small tile, high repeat. Replaces TEXLIB.fabric
+       (which has no roughnessMap) on flat rough colours. */
+    fabric: function (N) {
+      var a = fbm(N, 5, 4, 5101), fuzz = fbm(N, 40, 3, 5207);
+      var h = new Float32Array(N * N), i, x, y;
+      var thread = Math.max(4, N / 64);       // px per thread pair
+      for (y = 0; y < N; y++) for (x = 0; x < N; x++) {
+        i = y * N + x;
+        var over = ((Math.floor(x / thread) + Math.floor(y / thread)) % 2) === 0;
+        var tx = 0.5 + 0.5 * Math.cos((x / thread) * Math.PI);
+        var ty = 0.5 + 0.5 * Math.cos((y / thread) * Math.PI);
+        var weave = over ? tx : ty;
+        var seamX = Math.min(x % (N / 2), N / 2 - (x % (N / 2)));
+        var stitch = seamX < thread * 0.8 &&
+                     (Math.floor(y / (thread * 2.4)) % 2 === 0) ? 0.35 : 0;
+        h[i] = weave * 0.55 + a[i] * 0.25 + fuzz[i] * 0.12 + stitch;
+      }
+      return {
+        h: h, strength: 4, repeat: 3, mean: 0.94,
+        normalScale: 0.4, env: 0.08, roughFloor: 0.85,
+        col: function (i) {
+          var k = 0.86 + h[i] * 0.20 + fuzz[i] * 0.08;
+          return [240 * k, 240 * k, 240 * k];
+        },
+        rough: function (i) {
+          return clamp(0.92 + fuzz[i] * 0.08 - h[i] * 0.06, 0.8, 1);
+        },
+        metal: null
+      };
+    }
+  };
+
+  var setCache = {};
+  function makeSet(name, size) {
+    if (setCache[name] && !size) return setCache[name];
+    // Panel/ice are hero surfaces in the beam and get full size;
+    // rock/rust/fabric are detail breakup and cap at 256.
+    var cap = (name === "panel" || name === "ice") ? 384 : 256;
+    var N = size || Math.min(cap, texSize());
+    var spec = BUILDERS[name](N);
+    var aniso = anisotropy();
+    // Single pass for colour + ORM (builders' col/rough/metal
+    // closures share precomputed fields; see BUILDERS).
+    var colCanvas = document.createElement("canvas");
+    var ormCanvas = document.createElement("canvas");
+    colCanvas.width = colCanvas.height = N;
+    ormCanvas.width = ormCanvas.height = N;
+    var cctx = colCanvas.getContext("2d"), octx = ormCanvas.getContext("2d");
+    var cimg = cctx.createImageData(N, N), oimg = octx.createImageData(N, N);
+    var cd = cimg.data, od = oimg.data;
+    for (var i = 0; i < N * N; i++) {
+      var px = spec.col(i), j = i * 4;
+      cd[j] = clamp(px[0], 0, 255); cd[j + 1] = clamp(px[1], 0, 255);
+      cd[j + 2] = clamp(px[2], 0, 255); cd[j + 3] = 255;
+      od[j] = 255;
+      od[j + 1] = clamp(spec.rough(i), 0, 1) * 255;
+      od[j + 2] = spec.metal ? clamp(spec.metal(i), 0, 1) * 255 : 0;
+      od[j + 3] = 255;
+    }
+    cctx.putImageData(cimg, 0, 0); octx.putImageData(oimg, 0, 0);
+    var set = {
+      name: name, size: N,
+      map: texOf(colCanvas, true, spec.repeat, aniso),
+      normalMap: texOf(normalCanvas(N, spec.h, spec.strength),
+                       false, spec.repeat, aniso),
+      ormMap: texOf(ormCanvas, false, spec.repeat, aniso),
+      hasMetal: !!spec.metal,
+      mean: spec.mean, normalScale: spec.normalScale,
+      env: spec.env, roughFloor: spec.roughFloor, repeat: spec.repeat
+    };
+    if (!size) setCache[name] = set;
+    return set;
+  }
+  function sets() {
+    var out = {};
+    Object.keys(setCache).forEach(function (k) { out[k] = setCache[k]; });
+    return out;
+  }
+  /* Clone a set's normal/ORM with a different repeat/offset, for
+     materials whose existing map already repeats (station/derelict
+     floorMat/deckMat map.repeat = COLS/2 x ROWS/2). Texture clones
+     share the canvas image; only transform state is copied. */
+  var cloneCache = {};
+  function matchedTex(tex, refMap) {
+    if (!refMap) return tex;
+    var rx = refMap.repeat ? refMap.repeat.x : 1;
+    var ry = refMap.repeat ? refMap.repeat.y : 1;
+    if (rx === tex.repeat.x && ry === tex.repeat.y &&
+        (!refMap.offset || (refMap.offset.x === 0 && refMap.offset.y === 0)))
+      return tex;
+    var key = tex.uuid + "|" + rx + "," + ry + "|" +
+              (refMap.offset ? refMap.offset.x + "," + refMap.offset.y : "0,0");
+    if (!cloneCache[key]) {
+      var c = tex.clone();
+      c.repeat.set(rx, ry);
+      if (refMap.offset) c.offset.copy(refMap.offset);
+      c.wrapS = refMap.wrapS; c.wrapT = refMap.wrapT;
+      c.needsUpdate = true;
+      cloneCache[key] = c;
+    }
+    return cloneCache[key];
+  }
+
+  /* =================================================================
+     2. CLASSIFICATION — name / ancestor / colour heuristics
+     Conservative by design: when in doubt, return null and leave
+     the material exactly as authored.
+     ================================================================= */
+  function hslOf(color) {
+    var r = color.r, g = color.g, b = color.b;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    var l = (mx + mn) / 2, d = mx - mn, h = 0, s = 0;
+    if (d > 1e-6) {
+      s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+      if (mx === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+      else if (mx === g) h = ((b - r) / d + 2) / 6;
+      else h = ((r - g) / d + 4) / 6;
+    }
+    return { h: h, s: s, l: l };
+  }
+  function ancestorNames(obj) {
+    var names = [], o = obj;
+    while (o) { if (o.name) names.push(String(o.name)); o = o.parent; }
+    return names.join(" ").toLowerCase();
+  }
+  function mapContext(names) {
+    if (/w11-glass|w8env-glass/.test(names)) return "glass";
+    if (/w8env-derelict/.test(names)) return "derelict";
+    if (/w8env-station/.test(names)) return "station";
+    if (/w8env-quarry/.test(names)) return "quarry";
+    return null;
+  }
+
+  /* ctx: { obj, names, map } — all optional.
+     Returns class name or null (skip). */
+  function classify(mat, ctx) {
+    ctx = ctx || {};
+    if (!mat || !mat.isMeshStandardMaterial) return null;
+    if (mat.userData && (mat.userData.plain || mat.userData.w13done))
+      return null;
+    if (mat.vertexColors) return null;              // cave shell
+    if (mat.flatShading) return null;               // crystals/loot
+    // Transparent ice is checked BEFORE the emissive guard:
+    // glass iceMat/deepIceMat carry emissiveIntensity 0.45-0.5
+    // as a fake translucency term, and they are exactly the
+    // materials GFX.detail() skips. Emissive itself is never
+    // modified, only map/normal/roughness are added.
+    if (mat.transparent) {
+      var ih = hslOf(mat.color || { r: 1, g: 1, b: 1 });
+      var icy = ih.h > 0.48 && ih.h < 0.64 && ih.s > 0.15 &&
+                ih.l > 0.18 && (mat.roughness == null ||
+                mat.roughness < 0.4) &&
+                (mat.opacity == null || mat.opacity >= 0.5);
+      return icy ? "ice" : null;
+    }
+    var emis = mat.emissive
+      ? (mat.emissive.r + mat.emissive.g + mat.emissive.b) : 0;
+    if (emis > 0.02 && mat.emissiveIntensity > 0.25) return null;
+
+    var names = (ctx.names || "") + " " +
+                String(mat.name || "").toLowerCase();
+    var map = ctx.map || mapContext(names);
+    var hsl = hslOf(mat.color || { r: 1, g: 1, b: 1 });
+    var rough = mat.roughness == null ? 1 : mat.roughness;
+    var metal = mat.metalness || 0;
+    var geoType = ctx.obj && ctx.obj.geometry ? ctx.obj.geometry.type : "";
+
+    // Explicit names win (future-proofing; most meshes are unnamed).
+    if (/\b(ice|frost|glacier)\b/.test(names)) return "ice";
+    if (/\b(rust|oxide|corrod)/.test(names)) return "rust";
+    if (/\b(panel|hull|deck|bulkhead|plate)\b/.test(names)) return "panel";
+    if (/\b(fabric|canvas|blanket|cloth|suit|bedroll)\b/.test(names))
+      return "fabric";
+    if (/\b(rock|stone|boulder|stalactite)\b/.test(names)) return "rock";
+
+    // Ice by colour: pale cyan-blue, glossy, on the glass map or not.
+    if (hsl.h > 0.48 && hsl.h < 0.64 && hsl.s > 0.18 &&
+        hsl.l > 0.30 && rough < 0.4 && metal < 0.4)
+      return "ice";
+    if (map === "glass" && hsl.h > 0.45 && hsl.h < 0.66 &&
+        hsl.l > 0.16 && rough < 0.45 && metal < 0.35)
+      return "ice";
+
+    // Rust by colour: strong warm orange-brown, not glossy paint.
+    // (Barrel red/yellow are more saturated + smoother; they fall
+    // through to panel, which freckles them lightly instead.)
+    if (hsl.h > 0.02 && hsl.h < 0.11 && hsl.s > 0.32 &&
+        hsl.l > 0.10 && hsl.l < 0.42 && rough > 0.62 && metal < 0.65)
+      return "rust";
+    if (map === "derelict" && hsl.h < 0.13 && hsl.s > 0.22 &&
+        rough > 0.7 && metal >= 0.2 && metal < 0.7)
+      return "rust";
+
+    // Rock geometry or matte warm-grey/brown.
+    if (/^(Dodecahedron|Icosahedron|Cone)Geometry$/.test(geoType) &&
+        metal < 0.2 && rough > 0.6)
+      return "rock";
+    if (metal < 0.15 && rough >= 0.88 && hsl.s < 0.34 &&
+        hsl.l > 0.08 && hsl.l < 0.5 && (map === "quarry" || !map) &&
+        hsl.h < 0.16)
+      return "rock";
+
+    // Metal first: anything clearly metallic is panel/plate.
+    if (metal >= 0.35) return "panel";
+    if (metal >= 0.18 && rough < 0.85) return "panel";
+
+    // Matte non-metal: fabric (suits, canvas, blankets, paper-ish
+    // props read fine with a fine weave at low normal scale).
+    if (rough >= 0.8 && metal < 0.18) return "fabric";
+    if (map === "station" || map === "derelict" || map === "glass")
+      return "panel";
+    return rough >= 0.65 ? "fabric" : "panel";
+  }
+
+  /* =================================================================
+     3. UPGRADE PASS
+     - Unique materials only (shared MAT/M/smat tables classify once;
+       first-seen ancestor context wins — noted in the report).
+     - Existing colour map + no normal (panelTexture walls): add
+       normal + ORM matched to the map's repeat. Signs (non-square
+       canvas, e.g. signTexture 1024x384) are skipped for legibility.
+     - GFX.detail() assignments (TEXLIB.grime / TEXLIB.fabric maps)
+       are swapped for the W13 set of the classified class.
+     - Already-PBR materials (TEXLIB rock/plate/crate, MAT table)
+       are left alone.
+     - Originals are recorded for restore().
+     ================================================================= */
+  var originals = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+  var lastReport = null;
+
+  function isTexlibMap(map, key) {
+    var TEXLIB = ref("TEXLIB");
+    return !!(TEXLIB && TEXLIB[key] && map === TEXLIB[key].map);
+  }
+  function recordOriginal(mat) {
+    if (!originals || originals.has(mat)) return;
+    originals.set(mat, {
+      map: mat.map, normalMap: mat.normalMap,
+      roughnessMap: mat.roughnessMap, metalnessMap: mat.metalnessMap,
+      roughness: mat.roughness, metalness: mat.metalness,
+      envMapIntensity: mat.envMapIntensity,
+      normalScaleX: mat.normalScale ? mat.normalScale.x : 1,
+      normalScaleY: mat.normalScale ? mat.normalScale.y : 1,
+      color: mat.color ? mat.color.clone() : null,
+      name: mat.name
+    });
+  }
+
+  function applyTo(root, opts) {
+    opts = opts || {};
+    root = root || ref("scene");
+    var report = { upgraded: 0, swapped: 0, panelised: 0, skipped: {},
+                   byClass: {}, materials: 0, meshes: 0 };
+    if (!root || !root.traverse) { lastReport = report; return report; }
+    var seen = typeof Set !== "undefined" ? new Set() : null;
+    var seenList = [];
+    function already(m) {
+      if (seen) { if (seen.has(m)) return true; seen.add(m); return false; }
+      if (seenList.indexOf(m) >= 0) return true;
+      seenList.push(m); return false;
+    }
+    function skip(why) { report.skipped[why] = (report.skipped[why] || 0) + 1; }
+
+    root.traverse(function (o) {
+      if (!o.isMesh) return;
+      report.meshes++;
+      var mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach(function (mat) {
+        if (!mat || already(mat)) return;
+        report.materials++;
+        if (!mat.isMeshStandardMaterial) { skip("not-standard"); return; }
+        if (mat.userData && mat.userData.w13done) { skip("done"); return; }
+
+        var names = ancestorNames(o);
+        var cls = classify(mat, { obj: o, names: names });
+        if (!cls) { skip("protected-or-unclassified"); return; }
+
+        var hasMap = !!mat.map;
+        var detailSwap = hasMap &&
+          (isTexlibMap(mat.map, "grime") || isTexlibMap(mat.map, "fabric"));
+        var panelAdd = hasMap && !detailSwap && !mat.normalMap;
+        if (hasMap && !detailSwap && mat.normalMap) {
+          skip("already-pbr"); return;
+        }
+        if (panelAdd) {
+          var img = mat.map.image;
+          if (img && img.width && img.height &&
+              Math.abs(img.width - img.height) > 4) {
+            skip("sign-or-label"); return;   // signTexture etc.
+          }
+          // A mapped wall on the glass map is ice, not panel.
+          if (mapContext(names) === "glass" && cls === "panel") cls = "ice";
+          if (mapContext(names) === "derelict" && cls === "panel" &&
+              mat.roughness > 0.75) cls = "rust";
+        }
+
+        var set = makeSet(cls);
+        recordOriginal(mat);
+
+        if (panelAdd) {
+          // Keep authored map/colour; add surface response only.
+          mat.normalMap = matchedTex(set.normalMap, mat.map);
+          mat.roughnessMap = matchedTex(set.ormMap, mat.map);
+          if (set.hasMetal)
+            mat.metalnessMap = matchedTex(set.ormMap, mat.map);
+          report.panelised++;
+        } else {
+          mat.map = set.map;
+          mat.normalMap = set.normalMap;
+          mat.roughnessMap = set.ormMap;
+          mat.metalnessMap = set.hasMetal ? set.ormMap : null;
+          if (opts.compensate !== false && mat.color && set.mean > 0)
+            mat.color.multiplyScalar(1 / set.mean);
+          if (detailSwap) report.swapped++;
+        }
+        if (mat.normalScale)
+          mat.normalScale.set(set.normalScale, set.normalScale);
+        // ORM encodes variation around the scalar; keep the authored
+        // roughness intent but never let a matte class go glossy.
+        mat.roughness = clamp(Math.max(mat.roughness || 0,
+                                       set.roughFloor * 0.8), 0.05, 1);
+        if (set.hasMetal && cls === "panel" && (mat.metalness || 0) < 0.35)
+          mat.metalness = 0.55;   // painted metal still reads as metal
+        mat.envMapIntensity = Math.max(mat.envMapIntensity || 0, set.env);
+        if (!mat.name) mat.name = "w13:" + cls;
+        if (!mat.userData) mat.userData = {};
+        mat.userData.w13done = cls;
+        mat.needsUpdate = true;
+        report.upgraded++;
+        report.byClass[cls] = (report.byClass[cls] || 0) + 1;
+      });
+    });
+    lastReport = report;
+    if (opts.log && typeof console !== "undefined")
+      console.log("[W13 materials]", JSON.stringify(report));
+    return report;
+  }
+
+  function restore(root) {
+    root = root || ref("scene");
+    if (!root || !root.traverse || !originals) return 0;
+    var n = 0, done = [];
+    root.traverse(function (o) {
+      if (!o.isMesh) return;
+      (Array.isArray(o.material) ? o.material : [o.material])
+        .forEach(function (mat) {
+          if (!mat || done.indexOf(mat) >= 0 || !originals.has(mat)) return;
+          done.push(mat);
+          var o0 = originals.get(mat);
+          mat.map = o0.map; mat.normalMap = o0.normalMap;
+          mat.roughnessMap = o0.roughnessMap;
+          mat.metalnessMap = o0.metalnessMap;
+          mat.roughness = o0.roughness; mat.metalness = o0.metalness;
+          mat.envMapIntensity = o0.envMapIntensity;
+          if (mat.normalScale)
+            mat.normalScale.set(o0.normalScaleX, o0.normalScaleY);
+          if (o0.color && mat.color) mat.color.copy(o0.color);
+          mat.name = o0.name;
+          if (mat.userData) delete mat.userData.w13done;
+          mat.needsUpdate = true;
+          n++;
+        });
+    });
+    return n;
+  }
+
+  /* =================================================================
+     4. SHADOW TUNING
+     flashlight (SpotLight, camera-parented) is the only shadow
+     caster. GFX.applyQuality() already owns mapSize (2048 high /
+     1024 otherwise) and enabled (off on low); W13 does not fight
+     it. What GFX leaves on the table:
+       - shadow camera far 30 > light distance 24: tighten to 26
+         for depth precision (less acne/peter-panning in beam).
+       - normalBias 0.03 is right for 1024; at 2048, 0.02 keeps
+         contact shadows tighter under crates/barrels.
+       - PCFSoftShadowMap ignores shadow.radius; PCFShadowMap
+         (current setting) honours it. radius 2 softens the
+         flashlight edge cheaply. Switching type to PCFSoft is
+         offered but OFF by default: it forces a full material
+         recompile (needsUpdate on everything) for a subtle gain.
+       - Tiny casters (screws, rivet props, shards < 4cm) cost
+         shadow-draw time and alias; optionally stop them casting.
+         They still receive. Off by default; audit first.
+     ================================================================= */
+  function tuneShadows(opts) {
+    opts = opts || {};
+    var renderer = ref("renderer"), flashlight = ref("flashlight");
+    var THREE = ref("THREE"), out = {};
+    if (!renderer || !flashlight || !flashlight.shadow) return out;
+    var q = safe(function () {
+      var GFX = ref("GFX");
+      return GFX && GFX.quality ? GFX.quality() : "high";
+    }, "high");
+    var sh = flashlight.shadow;
+    sh.camera.near = 0.12;
+    sh.camera.far = Math.min(26, (flashlight.distance || 24) + 2);
+    sh.camera.updateProjectionMatrix();
+    sh.bias = -0.0005;
+    sh.normalBias = q === "high" ? 0.02 : 0.03;
+    if ("radius" in sh) sh.radius = q === "high" ? 2 : 1;
+    out.quality = q; out.far = sh.camera.far;
+    out.normalBias = sh.normalBias; out.radius = sh.radius;
+
+    if (opts.soft && THREE && renderer.shadowMap.type !== THREE.PCFSoftShadowMap) {
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      var scene = ref("scene");
+      if (scene) scene.traverse(function (o) {
+        if (o.material) (Array.isArray(o.material) ? o.material : [o.material])
+          .forEach(function (m) { m.needsUpdate = true; });
+      });
+      out.type = "PCFSoftShadowMap";
+    }
+    if (opts.cullTinyCasters) {
+      var scene2 = ref("scene"), culled = 0;
+      if (scene2) scene2.traverse(function (o) {
+        if (!o.isMesh || !o.castShadow || o.isInstancedMesh) return;
+        var r = meshRadius(o);
+        if (r > 0 && r < 0.04) { o.castShadow = false; culled++; }
+      });
+      out.culledTinyCasters = culled;
+    }
+    return out;
+  }
+  function meshRadius(o) {
+    return safe(function () {
+      var g = o.geometry;
+      if (!g.boundingSphere && g.computeBoundingSphere)
+        g.computeBoundingSphere();
+      var s = o.scale ? Math.max(Math.abs(o.scale.x),
+                                  Math.abs(o.scale.y),
+                                  Math.abs(o.scale.z)) : 1;
+      return g.boundingSphere ? g.boundingSphere.radius * s : 0;
+    }, 0);
+  }
+  /* Optional per-frame gate: shadow map only re-renders while the
+     torch is on in play/ship. See integration note 4. */
+  var shadowGated = false;
+  function tick() {
+    var renderer = ref("renderer");
+    if (!renderer || !renderer.shadowMap) return;
+    if (!shadowGated) {
+      renderer.shadowMap.autoUpdate = false;
+      shadowGated = true;
+    }
+    var state = ref("gameState");
+    var on = ref("flashOn");
+    if ((state === "playing" || state === "ship") && on !== false)
+      renderer.shadowMap.needsUpdate = true;
+  }
+
+  /* =================================================================
+     5. INSTANCING / MERGING (opt-in, report-first)
+     The maps already instance the big wins (quarry wall tiles,
+     stalactites, sleepers, pebbles; station/derelict/glass wall
+     tiles). What remains is repeated small props: W8ENV dressing
+     (tally marks, chair legs, mugs, candles), barrels/crates,
+     pipes, rails. audit() shows the candidates before anything
+     is converted.
+     ================================================================= */
+  function audit(root) {
+    root = root || ref("scene");
+    var out = { meshes: 0, visibleMeshes: 0, instanced: 0,
+                triangles: 0, materials: 0, geometries: 0,
+                repeatGroups: [] };
+    if (!root || !root.traverse) return out;
+    var mats = {}, geos = {}, groups = {};
+    root.traverse(function (o) {
+      if (!o.isMesh) return;
+      out.meshes++;
+      if (o.visible) out.visibleMeshes++;
+      if (o.isInstancedMesh) out.instanced++;
+      var g = o.geometry;
+      if (g) {
+        geos[g.uuid] = 1;
+        var pos = g.attributes && g.attributes.position;
+        if (pos) {
+          var tris = (g.index ? g.index.count : pos.count) / 3;
+          out.triangles += tris * (o.isInstancedMesh ? (o.count || 1) : 1);
+        }
+      }
+      var m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (m) mats[m.uuid] = 1;
+      if (!o.isInstancedMesh && g && m && !Array.isArray(o.material)) {
+        var key = g.uuid + "|" + m.uuid + "|" +
+                  (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0);
+        (groups[key] = groups[key] || []).push(o);
+      }
+    });
+    out.materials = Object.keys(mats).length;
+    out.geometries = Object.keys(geos).length;
+    out.triangles = Math.round(out.triangles);
+    Object.keys(groups).forEach(function (k) {
+      if (groups[k].length >= 4)
+        out.repeatGroups.push({
+          count: groups[k].length,
+          geometry: groups[k][0].geometry.type,
+          material: groups[k][0].material.name || "(unnamed)",
+          savesDraws: groups[k].length - 1
+        });
+    });
+    out.repeatGroups.sort(function (a, b) { return b.count - a.count; });
+    return out;
+  }
+
+  /* Convert repeated static meshes (same geometry + material +
+     shadow flags) into one InstancedMesh per group.
+     SAFETY RULES (all must hold, else the mesh is left alone):
+       - direct child of root, or under a named map group
+         (w8env-* / w11-glass) or an opts.parents group;
+       - opaque, single material, not already instanced;
+       - no userData flags suggesting logic/animation
+         (gfx is fine — GFX marks its own dressing);
+       - group size >= opts.minCount (default 6).
+     Originals are hidden, not removed: colliders are plain AABB
+     objects in this game and keep working; anything holding a
+     mesh reference still finds it. Parent visibility still gates
+     the InstancedMesh because it is added to the same parent as
+     the group's first member — groups are therefore keyed by
+     parent too, so per-map visibility (applyMap) is preserved. */
+  function instanceRepeated(root, opts) {
+    opts = opts || {};
+    root = root || ref("scene");
+    var THREE = ref("THREE");
+    var report = { groups: 0, instanced: 0, drawsSaved: 0, dryRun: !!opts.dryRun };
+    if (!root || !root.traverse || !THREE || !THREE.InstancedMesh)
+      return report;
+    var minCount = opts.minCount || 6;
+    var groups = {};
+    root.traverse(function (o) {
+      if (!o.isMesh || o.isInstancedMesh || !o.visible) return;
+      if (Array.isArray(o.material) || !o.material ||
+          o.material.transparent) return;
+      var parent = o.parent;
+      var parentOk = parent === root ||
+        (parent && /^(w8env-|w11-glass)/.test(parent.name || "")) ||
+        (opts.parents && opts.parents.indexOf(parent) >= 0);
+      if (!parentOk) return;
+      var ud = o.userData || {};
+      var keys = Object.keys(ud).filter(function (k) { return k !== "gfx"; });
+      if (keys.length) return;
+      var key = (parent ? parent.uuid : "-") + "|" + o.geometry.uuid +
+                "|" + o.material.uuid + "|" +
+                (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0);
+      (groups[key] = groups[key] || []).push(o);
+    });
+    Object.keys(groups).forEach(function (key) {
+      var list = groups[key];
+      if (list.length < minCount) return;
+      report.groups++;
+      report.instanced += list.length;
+      report.drawsSaved += list.length - 1;
+      if (opts.dryRun) return;
+      var first = list[0];
+      var inst = new THREE.InstancedMesh(first.geometry, first.material,
+                                         list.length);
+      inst.castShadow = first.castShadow;
+      inst.receiveShadow = first.receiveShadow;
+      inst.name = "w13-inst-" + (first.geometry.type || "mesh");
+      inst.userData.w13instanced = list.length;
+      list.forEach(function (o, i) {
+        o.updateMatrix();
+        inst.setMatrixAt(i, o.matrix);
+        o.visible = false;
+        o.userData.w13HiddenByInstance = true;
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.computeBoundingSphere) safe(function () {
+        inst.computeBoundingSphere();
+      });
+      first.parent.add(inst);
+    });
+    return report;
+  }
+
+  /* Manual static merge (no BufferGeometryUtils in the bundle):
+     concatenates position/normal/uv (+color when every input has
+     it) after baking each mesh's local matrix. Inputs must share
+     one material. Returns the merged Mesh (not added to a parent)
+     or null. Originals are hidden only with { hide:true }.
+     Normals use the upper 3x3 (exact for rotation/uniform scale;
+     non-uniformly scaled inputs get approximately right normals —
+     fine for tally marks/chair legs, check before using on hero
+     props). Indexed geometries are expanded to non-indexed. */
+  function mergeMeshes(meshes, opts) {
+    opts = opts || {};
+    var THREE = ref("THREE");
+    if (!THREE || !meshes || meshes.length < 2) return null;
+    var mat = meshes[0].material;
+    var hasColor = meshes.every(function (o) {
+      return o.geometry && o.geometry.attributes.color;
+    });
+    var pos = [], nor = [], uv = [], col = [];
+    for (var mi = 0; mi < meshes.length; mi++) {
+      var o = meshes[mi];
+      if (o.material !== mat || !o.geometry) return null;
+      var g = o.geometry;
+      var p = g.attributes.position, n = g.attributes.normal;
+      var u = g.attributes.uv, c = g.attributes.color;
+      if (!p || !n) return null;
+      o.updateMatrix();
+      var e = o.matrix.elements;
+      var idx = g.index ? g.index.array : null;
+      var count = idx ? idx.length : p.count;
+      for (var vi = 0; vi < count; vi++) {
+        var i = idx ? idx[vi] : vi;
+        var x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        pos.push(e[0] * x + e[4] * y + e[8] * z + e[12],
+                 e[1] * x + e[5] * y + e[9] * z + e[13],
+                 e[2] * x + e[6] * y + e[10] * z + e[14]);
+        var nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
+        var tx = e[0] * nx + e[4] * ny + e[8] * nz;
+        var ty = e[1] * nx + e[5] * ny + e[9] * nz;
+        var tz = e[2] * nx + e[6] * ny + e[10] * nz;
+        var l = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1;
+        nor.push(tx / l, ty / l, tz / l);
+        uv.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0);
+        if (hasColor) col.push(c.getX(i), c.getY(i), c.getZ(i));
+      }
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    if (hasColor)
+      geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    var mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = meshes[0].castShadow;
+    mesh.receiveShadow = meshes[0].receiveShadow;
+    mesh.name = opts.name || "w13-merged";
+    mesh.userData.w13merged = meshes.length;
+    if (opts.hide) meshes.forEach(function (o) { o.visible = false; });
+    if (opts.parent) opts.parent.add(mesh);
+    return mesh;
+  }
+
+  /* Which sets will applyTo() need? Classify-only scan, used by
+     initAsync() to pre-generate chunked across idle slices. */
+  function scanClasses(root) {
+    root = root || ref("scene");
+    var need = {}, seen = [];
+    if (!root || !root.traverse) return need;
+    root.traverse(function (o) {
+      if (!o.isMesh) return;
+      (Array.isArray(o.material) ? o.material : [o.material])
+        .forEach(function (mat) {
+          if (!mat || seen.indexOf(mat) >= 0) return;
+          seen.push(mat);
+          var names = ancestorNames(o);
+          var cls = classify(mat, { obj: o, names: names });
+          if (cls) need[cls] = true;
+          // panelAdd context swaps in applyTo()
+          if (cls === "panel" && mapContext(names) === "glass")
+            need.ice = true;
+          if (cls === "panel" && mapContext(names) === "derelict")
+            need.rust = true;
+        });
+    });
+    return need;
+  }
+
+  /* ================================================================= */
+  var inited = false;
+  /* Preferred entry point: generate one texture set per idle
+     slice (each set is ~0.3-0.7s of canvas work at high quality;
+     doing all five synchronously would hitch the menu), then
+     apply. Falls back to setTimeout where requestIdleCallback
+     is unavailable. done(report) is optional. */
+  function initAsync(opts, done) {
+    opts = opts || {};
+    var need = Object.keys(scanClasses(ref("scene")))
+      .filter(function (k) { return !setCache[k]; });
+    var schedule = (typeof window !== "undefined" &&
+                    window.requestIdleCallback)
+      ? function (fn) { window.requestIdleCallback(fn, { timeout: 2000 }); }
+      : function (fn) { setTimeout(fn, 30); };
+    (function next() {
+      if (!need.length) {
+        var out = init(opts);
+        if (done) done(out);
+        return;
+      }
+      var name = need.shift();
+      schedule(function () {
+        safe(function () { makeSet(name); });
+        next();
+      });
+    })();
+  }
+  function init(opts) {
+    opts = opts || {};
+    var scene = ref("scene");
+    var report = applyTo(scene, opts);
+    var shadows = tuneShadows(opts.shadows || {});
+    if (!inited) {
+      inited = true;
+      // Compile new material programs off the critical path,
+      // same trick GFX.init() uses.
+      var renderer = ref("renderer"), camera = ref("camera");
+      if (renderer && renderer.compileAsync && scene && camera)
+        safe(function () { renderer.compileAsync(scene, camera); });
+    }
+    return { report: report, shadows: shadows, version: VERSION };
+  }
+
+  var api = {
+    version: VERSION,
+    init: init,
+    initAsync: initAsync,
+    scanClasses: scanClasses,
+    applyTo: applyTo,
+    restore: restore,
+    classify: classify,
+    sets: sets,
+    makeSet: makeSet,
+    tuneShadows: tuneShadows,
+    tick: tick,
+    audit: audit,
+    instanceRepeated: instanceRepeated,
+    mergeMeshes: mergeMeshes,
+    report: function () { return lastReport; }
+  };
+  if (typeof window !== "undefined") window.DeadShiftW13Mat = api;
+  return api;
+})();
+
+/* =====================================================================
+   DEAD SHIFT · WAVE 13 · MODULE — POST-PROCESSING + SHADER VFX
+   Protocol 3 unchanged. Visual only: no colliders, loot, damage,
+   timers, movement or networking. Pitch-dark stays pitch-dark:
+   loot does not glow (bloom threshold sits above loot emissives),
+   dust stays Low by default (grain/cone read settings.atmosphere,
+   never change it), flash-reduce steadies/kills every new effect.
+
+   Original code. Techniques (soft-knee bloom, tent upsampling,
+   radial CA, hash dither/grain, fresnel shells) are standard
+   practice as popularised by pmndrs/postprocessing and
+   paper-design/shaders; no code copied from either.
+
+   -------------------------------------------------------------------
+   INTEGRATION (exact, verified against index.html build 1.12.1)
+   -------------------------------------------------------------------
+   1. Paste this whole file inside the game closure, immediately
+      before the render-loop start at the end of the script
+      (the comment "Start the render loop after DOMContentLoaded",
+      ~line 30821). It must run after GFX/settings exist as vars;
+      it only *reads* closure state at render time, so defining it
+      last is fine.
+
+   2. ONE-LINE HOOK — inside GFX.render(now) (~line 11336), change
+
+          if (QUALITY === "low") { renderer.setRenderTarget(null); renderer.render(scene, camera); }
+          else renderPost(now);
+
+      to
+
+          if (QUALITY === "low") { renderer.setRenderTarget(null); renderer.render(scene, camera); }
+          else if (!(window.DeadShiftW13 && DeadShiftW13.render(now, QUALITY))) renderPost(now);
+
+      That is the whole integration. W13 replaces ONLY GFX's private
+      renderPost() (HDR target + bloom + composite); everything else
+      in GFX.render still runs first every frame — updateFlash()
+      (wall-proximity beam dimming), updatePool() (roaming lamp
+      lights), glove sway, lamp-cone time, autoTune() quality drops.
+      W13.render() returns false on Low / software GL / any failure /
+      fps-floor trip, and the existing renderPost() takes that frame
+      instead. No double render, no double ACES/grain/vignette.
+
+      Do NOT instead swap the animate() call `GFX.render(now)`
+      (~line 7131) for W13.render(now): that works mechanically
+      (quality is then read via GFX.quality()) but silently loses
+      updateFlash/updatePool/autoTune/glove sway. The GFX-branch
+      hook above is the supported path.
+
+   3. Nothing else to wire. Optional public hooks (all guarded):
+          DeadShiftW13.setEnabled(false)   // kill switch, instant
+          DeadShiftW13.state()             // tier/fps/gates, for QA
+          DeadShiftW13.enhanceHologram(mesh, hexColor)
+          DeadShiftW13.enhancePlanet(mesh, atmoMeshOrNull)
+          DeadShiftW13.upgradeCrewCone(mesh)
+      Hologram/planet/crew-cone enhancement also self-installs:
+      crew cones are found via mp.crew[].model.cone, the ship holo
+      (SphereGeometry r=0.62) / planet (r=13) / atmosphere shell
+      (r=13.7) via a throttled scene scan that stops once found
+      (ship state is private to the Wave 7 IIFE, hence the scan;
+      setPlanet() keeps working — map/emissive swaps are re-synced
+      into the shader uniforms every tick).
+
+   CLOSURE HOOKS READ (all typeof-guarded, read-only):
+     THREE, renderer, scene, camera            (lines 964/989/993)
+     settings.atmosphere  "off"|"low"|"high"   (line 1516, dust)
+     settings.brightness  via renderer.toneMappingExposure, which
+                          DeadShiftDark owns (Wave 8.2) — W13 reads
+                          it per frame, so the brightness slider
+                          finally affects the post path too (the
+                          old composite used a fixed exposure)
+     flashReduceOn        (line 1551, a11y)    motionReduced()
+     gameState, health, damageFlash, playerSprinting, localDead
+     flashlight (SpotLight on camera, line 3074), flashOn, battery,
+     FLASH_INTENSITY, softwareGL, monster, X.threat(), mp.crew
+     GFX.quality() only as fallback if QUALITY arg not passed.
+
+   QUALITY / SETTINGS GATES
+     GFX low ......... render() returns false; direct render, no
+                       post, cone hidden (existing behaviour kept)
+     GFX medium ...... bloom 4 mips, vignette, CA, cone (dimmer);
+                       no grain, no peripheral focus blur
+     GFX high ........ bloom 5 mips + focus blur; film grain ONLY
+                       when settings.atmosphere==="high" AND
+                       flash-reduce off AND reduce-motion off
+     flashReduceOn ... grain off, damage CA capped to 30%, vignette
+                       steady (no pulse), cone/holo animation frozen
+     motionReduced() . sprint CA off, grain off, cone swirl frozen
+     atmosphere ...... cone strength off=0.25x low=1x high=1.35x
+                       (dust setting itself untouched)
+     softwareGL ...... always false (menu backdrop stays cheap)
+
+   FPS FLOOR / DEGRADATION
+     Frame-time EMA while gameState==="playing": sustained <38fps
+     for ~2.5s drops tier full->reduced (bloom 3 mips, no focus
+     blur, dimmer cone); sustained <26fps drops reduced->off and
+     GFX renderPost resumes. Tiers never step back up mid-shift
+     (no oscillation); they reset when quality changes or the game
+     leaves "playing". Any exception, RT alloc failure, shader
+     compile failure or WebGL context loss disables W13 for the
+     session and returns false — the old pipeline is the fallback,
+     so a W13 bug can never black-screen the game. NOTE: GFX
+     autoTune() may also drop QUALITY on the same slow machine;
+     both stepping down together is intended, W13's tier is the
+     finer-grained first step.
+
+   TUNING (playtest-owned constants, top of the IIFE):
+     BLOOM_THRESHOLD/KNEE/STRENGTH, CONE_STRENGTH, GRAIN, VIGNETTE.
+     Defaults are calibrated to sit on top of the 1.12.1 look:
+     same ACES fit, same pow(1/2.2) encode (deliberately NOT true
+     sRGB — sRGB lifts near-black and would wash the locked
+     pitch-dark / reveal unlit loot), same cool-shadow/warm-
+     highlight grade, exposure matched at brightness=1.0.
+   ===================================================================== */
+var DeadShiftW13 = (function () {
+  "use strict";
+
+  /* ---------------- tuning ---------------- */
+  var BLOOM_THRESHOLD = 0.90;  // HDR luminance; loot emissives sit below this
+  var BLOOM_KNEE = 0.45;       // soft-knee width (no hard pop as beam sweeps)
+  var BLOOM_STRENGTH = 0.30;   // composite add; old chain was ~0.16 of a hotter sum
+  var BLOOM_MIP_DECAY = 0.72;  // per-mip upsample weight: tighter, less haze
+  var VIGNETTE = 0.40;         // base edge darkening (aspect-corrected)
+  var GRAIN = 0.030;           // Atmosphere High only, see gates above
+  var CA_BASE = 0.0016;        // radial chromatic aberration at screen corner
+  var CA_SPRINT = 0.0038;      // added while sprinting (smoothed)
+  var CA_HURT = 0.010;         // added at damageFlash=1 (flash-reduce: x0.3)
+  var CONE_STRENGTH = 0.055;   // flashlight volumetric cone, additive cap
+  var CONE_LENGTH = 7.0;       // metres; axial falloff kills it well before
+  var FPS_FLOOR_1 = 38, FPS_FLOOR_2 = 26;  // match GFX autoTune's 38
+
+  /* ---------------- state ---------------- */
+  var enabled = true, failed = false, tier = 0; // 0 full, 1 reduced, 2 off
+  var post = null, mats = null, quad = null, quadScene = null, quadCam = null;
+  var cone = null, coneMat = null;
+  var lastNow = 0, sprintAmt = 0, hurtAmt = 0, dangerAmt = 0;
+  var emaDt = 1 / 60, slowTime = 0, lastQuality = null, lastState = null;
+  var scanAt = -1e9, scans = 0, holo = null, planet = null, atmoShell = null;
+  var crewScanAt = -1e9;
+  var sizeV = null; // THREE.Vector2, allocated lazily (THREE may be absent)
+
+  function safe(fn, fallback) {
+    try { return fn(); } catch (e) {
+      if (window.console) console.error("[W13]", e);
+      return fallback;
+    }
+  }
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function smooth(a, b, v) {
+    var t = clamp01((v - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  }
+  function qualityOf(arg) {
+    if (arg === "low" || arg === "medium" || arg === "high") return arg;
+    return safe(function () {
+      return (typeof GFX !== "undefined" && GFX && GFX.quality) ? GFX.quality() : "high";
+    }, "high");
+  }
+  function flashReduced() {
+    return typeof flashReduceOn !== "undefined" && !!flashReduceOn;
+  }
+  function motionOff() {
+    return safe(function () {
+      return typeof motionReduced === "function" ? !!motionReduced()
+        : !!(typeof settings !== "undefined" && settings && settings.reduceMotion);
+    }, false);
+  }
+  function atmosphere() {
+    var a = (typeof settings !== "undefined" && settings) ? settings.atmosphere : "low";
+    return (a === "off" || a === "high") ? a : "low";
+  }
+  function playing() {
+    return typeof gameState !== "undefined" && gameState === "playing";
+  }
+
+  /* ---------------- shaders (original) ---------------- */
+  var VS_QUAD = [
+    "varying vec2 vUv;",
+    "void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }"
+  ].join("\n");
+
+  /* Bloom prefilter + downsample in one pass (first mip only).
+     Soft knee: contribution ramps in over [threshold-knee,
+     threshold+knee] of luminance instead of the old hard
+     max-channel cut, so emissive lamps/beam hotspots bloom
+     without a visible pop and dim loot glints stay unlit. */
+  var FS_DOWN = [
+    "uniform sampler2D tSrc; uniform vec2 uTexel;",
+    "uniform float uThreshold; uniform float uKnee; // knee<0 => plain downsample",
+    "varying vec2 vUv;",
+    "vec3 tap(vec2 o){ return texture2D(tSrc, vUv + o * uTexel).rgb; }",
+    "void main(){",
+    "  vec3 c = tap(vec2(0.0)) * 0.4",
+    "         + (tap(vec2(-1.0,-1.0)) + tap(vec2(1.0,-1.0))",
+    "          + tap(vec2(-1.0, 1.0)) + tap(vec2(1.0, 1.0))) * 0.15;",
+    "  if (uKnee >= 0.0) {",
+    "    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));",
+    "    float soft = clamp(l - uThreshold + uKnee, 0.0, 2.0 * uKnee);",
+    "    soft = soft * soft / (4.0 * uKnee + 1e-5);",
+    "    float w = max(soft, l - uThreshold) / max(l, 1e-4);",
+    "    c = min(c * w, vec3(8.0)); // clamp HDR spikes (lens, flares)",
+    "  }",
+    "  gl_FragColor = vec4(c, 1.0);",
+    "}"
+  ].join("\n");
+
+  /* Tent upsample, additively accumulated into the next mip up. */
+  var FS_UP = [
+    "uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uWeight;",
+    "varying vec2 vUv;",
+    "vec3 tap(vec2 o){ return texture2D(tSrc, vUv + o * uTexel).rgb; }",
+    "void main(){",
+    "  vec3 c = tap(vec2(0.0)) * 4.0",
+    "         + (tap(vec2(-1.0,0.0)) + tap(vec2(1.0,0.0))",
+    "          + tap(vec2(0.0,-1.0)) + tap(vec2(0.0,1.0))) * 2.0",
+    "         + tap(vec2(-1.0,-1.0)) + tap(vec2(1.0,-1.0))",
+    "         + tap(vec2(-1.0, 1.0)) + tap(vec2(1.0, 1.0));",
+    "  gl_FragColor = vec4(c / 16.0 * uWeight, 1.0);",
+    "}"
+  ].join("\n");
+
+  /* Composite: CA + peripheral focus blur + bloom + ACES + grade
+     + vignette + hurt/danger + grain/dither, one pass.
+     DoF note: true depth-of-field is deliberately NOT done.
+     The scene RT is MSAA on High and a depth texture blit beside
+     it is driver-fragile; worse, the additive lamp/flashlight
+     cones, sprites and dust don't write depth, so a depth CoC
+     would halo around exactly the things you look at in the dark.
+     Peripheral focus blur (sharp centre, soft edges, deepens
+     briefly on sprint/hurt) reads as lens focus at 8 taps and
+     has no such failure mode. High tier only. */
+  var FS_COMP = [
+    "uniform sampler2D tScene; uniform sampler2D tBloom;",
+    "uniform vec2 uRes; uniform float uTime; uniform float uExposure;",
+    "uniform float uBloom; uniform float uCA; uniform float uFocus;",
+    "uniform float uVignette; uniform float uHurt; uniform float uLow;",
+    "uniform float uDanger; uniform float uGrain; uniform float uAspect;",
+    "varying vec2 vUv;",
+    "vec3 aces(vec3 c){",
+    "  const mat3 i = mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777);",
+    "  const mat3 o = mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);",
+    "  c *= uExposure / 0.6; c = i * c;",
+    "  vec3 a = c * (c + .0245786) - .000090537;",
+    "  vec3 b = c * (.983729 * c + .4329510) + .238081;",
+    "  return clamp(o * (a / b), 0.0, 1.0);",
+    "}",
+    "float hash(vec2 p){", // integer-free hash, no sin() banding
+    "  vec3 q = fract(vec3(p.xyx) * 0.1031);",
+    "  q += dot(q, q.yzx + 33.33);",
+    "  return fract((q.x + q.y) * q.z);",
+    "}",
+    "void main(){",
+    "  vec2 d = vUv - 0.5;",
+    "  vec2 da = vec2(d.x * uAspect, d.y);",
+    "  float r2 = dot(da, da);",
+    "  vec2 off = d * (0.25 + r2) * uCA;", // radial CA, centre stays clean
+    "  vec3 c = vec3(texture2D(tScene, vUv - off).r,",
+    "                texture2D(tScene, vUv).g,",
+    "                texture2D(tScene, vUv + off).b);",
+    "  if (uFocus > 0.001) {", // peripheral focus blur, 8-tap ring
+    "    float amt = smoothstep(0.10, 0.55, r2) * uFocus;",
+    "    if (amt > 0.001) {",
+    "      vec2 px = (6.0 * amt) / uRes;",
+    "      vec3 blur = vec3(0.0);",
+    "      blur += texture2D(tScene, vUv + vec2( px.x, 0.0)).rgb;",
+    "      blur += texture2D(tScene, vUv + vec2(-px.x, 0.0)).rgb;",
+    "      blur += texture2D(tScene, vUv + vec2(0.0,  px.y)).rgb;",
+    "      blur += texture2D(tScene, vUv + vec2(0.0, -px.y)).rgb;",
+    "      vec2 dg = px * 0.7071;",
+    "      blur += texture2D(tScene, vUv + dg).rgb;",
+    "      blur += texture2D(tScene, vUv - dg).rgb;",
+    "      blur += texture2D(tScene, vUv + vec2(dg.x, -dg.y)).rgb;",
+    "      blur += texture2D(tScene, vUv + vec2(-dg.x, dg.y)).rgb;",
+    "      c = mix(c, blur * 0.125, amt * 0.85);",
+    "    }",
+    "  }",
+    "  c += texture2D(tBloom, vUv).rgb * uBloom;",
+    "  c = aces(c);",
+    "  c = pow(c, vec3(1.0 / 2.2));", // keep locked darkness, see header
+    "  float l = dot(c, vec3(.299, .587, .114));",
+    "  c += vec3(-0.010, 0.006, 0.020) * (1.0 - smoothstep(0.0, 0.45, l));",
+    "  c *= mix(vec3(1.0), vec3(1.05, 1.0, 0.93), smoothstep(0.35, 0.9, l));",
+    "  c = mix(vec3(l), c, 1.08 - uLow * 0.75);", // low HP desaturates
+    "  float vig = smoothstep(0.08, 0.72, r2) * (uVignette + uDanger * 0.22);",
+    "  c *= 1.0 - vig;",
+    "  c = mix(c, vec3(c.r * 0.9 + 0.12, c.g * 0.25, c.b * 0.2),",
+    "          uHurt * smoothstep(0.04, 0.45, r2));",
+    "  vec2 gp = vUv * uRes;",
+    "  if (uGrain > 0.001) {",
+    "    float g = hash(gp + fract(uTime) * 271.0) - 0.5;",
+    "    c += g * uGrain * (1.0 - l * 0.65);", // grain lives in the dark
+    "  }",
+    "  c += (hash(gp) - 0.5) / 255.0;", // static dither: kills banding
+    "  gl_FragColor = vec4(c, 1.0);",
+    "}"
+  ].join("\n");
+
+  /* Volumetric-ish cone shell (flashlight + crew cones).
+     Additive, depth-tested, no depth write: walls occlude it,
+     axial + near-camera fades hide the shell intersection line.
+     Both geometries put uv.y=1 at the lens/apex and 0 at the
+     far end, so t = 1-uv.y runs lens->far for both. */
+  var VS_CONE = [
+    "varying vec2 vUv; varying vec3 vN; varying vec3 vV;",
+    "void main(){",
+    "  vUv = uv;",
+    "  vec4 mv = modelViewMatrix * vec4(position, 1.0);",
+    "  vN = normalize(normalMatrix * normal);",
+    "  vV = -mv.xyz;",
+    "  gl_Position = projectionMatrix * mv;",
+    "}"
+  ].join("\n");
+  var FS_CONE = [
+    "uniform vec3 uColor; uniform float uStrength; uniform float uTime;",
+    "varying vec2 vUv; varying vec3 vN; varying vec3 vV;",
+    "float hash(vec2 p){",
+    "  vec3 q = fract(vec3(p.xyx) * 0.1031);",
+    "  q += dot(q, q.yzx + 33.33);",
+    "  return fract((q.x + q.y) * q.z);",
+    "}",
+    "float noise(vec2 p){",
+    "  vec2 i = floor(p), f = fract(p);",
+    "  f = f * f * (3.0 - 2.0 * f);",
+    "  return mix(mix(hash(i), hash(i + vec2(1,0)), f.x),",
+    "             mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);",
+    "}",
+    "void main(){",
+    "  float t = 1.0 - vUv.y;", // 0 at lens -> 1 at far end
+    "  float dist = length(vV);",
+    "  float facing = abs(dot(normalize(vN), vV / max(dist, 1e-4)));",
+    "  float shell = pow(facing, 1.4);", // fade silhouette edges
+    "  float axial = pow(1.0 - t, 1.7) * smoothstep(0.0, 0.06, t);",
+    "  float nearFade = smoothstep(0.12, 1.1, dist);",
+    "  float streak = 0.78 + 0.44 * noise(vec2(vUv.x * 7.0,",
+    "                                           t * 3.0 - uTime * 0.10));",
+    "  float a = uStrength * shell * axial * nearFade * streak;",
+    "  gl_FragColor = vec4(uColor * a, 1.0);",
+    "}"
+  ].join("\n");
+
+  /* Hologram: fresnel rim + scanlines over the existing map.
+     Flicker is a slow breathing term only, and uSteady (flash-
+     reduce) removes even that — never a strobe. */
+  var VS_SPHERE = [
+    "varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vW;",
+    "void main(){",
+    "  vUv = uv;",
+    "  vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;",
+    "  vec4 mv = viewMatrix * w;",
+    "  vN = normalize(normalMatrix * normal); vV = -mv.xyz;",
+    "  gl_Position = projectionMatrix * mv;",
+    "}"
+  ].join("\n");
+  var FS_HOLO = [
+    "uniform sampler2D tMap; uniform vec3 uColor; uniform float uTime;",
+    "uniform float uSteady; uniform float uHasMap;",
+    "varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vW;",
+    "void main(){",
+    "  vec3 base = mix(vec3(0.35), texture2D(tMap, vUv).rgb, uHasMap);",
+    "  float fres = pow(1.0 - abs(dot(normalize(vN),",
+    "                     normalize(vV))), 2.0);",
+    "  float scan = 0.82 + 0.18 * sin(vW.y * 90.0 - uTime * 2.2);",
+    "  float breathe = mix(0.94 + 0.06 * sin(uTime * 1.7), 1.0, uSteady);",
+    "  vec3 c = base * uColor * 1.6 * scan * breathe",
+    "         + uColor * fres * 1.1;",
+    "  float a = clamp(0.55 + fres * 0.45, 0.0, 0.95);",
+    "  gl_FragColor = vec4(c, a);",
+    "}"
+  ].join("\n");
+
+  /* Planet: wrap-lit map + fresnel atmosphere rim. Fixed key
+     direction (window light); night side falls to deep blue,
+     never pure black, so the silhouette reads from the cabin. */
+  var FS_PLANET = [
+    "uniform sampler2D tMap; uniform vec3 uTint; uniform float uHasMap;",
+    "varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vW;",
+    "void main(){",
+    "  vec3 base = mix(vec3(0.4), texture2D(tMap, vUv).rgb, uHasMap);",
+    "  vec3 n = normalize(vN);",
+    "  float wrap = clamp((dot(n, normalize(vec3(-0.55, 0.35, 0.75)))",
+    "                      + 0.45) / 1.45, 0.0, 1.0);",
+    "  float fres = pow(1.0 - abs(dot(n, normalize(vV))), 3.0);",
+    "  vec3 c = base * uTint * (0.10 + 0.95 * wrap * wrap);",
+    "  c += vec3(0.05, 0.10, 0.20) * (1.0 - wrap);", // night side
+    "  c += vec3(0.35, 0.65, 0.90) * fres * (0.25 + 0.75 * wrap);",
+    "  gl_FragColor = vec4(c, 1.0);",
+    "}"
+  ].join("\n");
+  var FS_ATMO = [
+    "uniform vec3 uColor; uniform float uStrength;",
+    "varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vW;",
+    "void main(){",
+    "  float fres = pow(1.0 - abs(dot(normalize(vN),",
+    "                     normalize(vV))), 3.5);",
+    "  gl_FragColor = vec4(uColor * fres * uStrength, 1.0);",
+    "}"
+  ].join("\n");
+
+  /* ---------------- pipeline setup ---------------- */
+  function makeShader(frag, uniforms, extra) {
+    var o = { vertexShader: VS_QUAD, fragmentShader: frag,
+              uniforms: uniforms, depthTest: false, depthWrite: false };
+    if (extra) for (var k in extra) o[k] = extra[k];
+    return new THREE.ShaderMaterial(o);
+  }
+  function ensureMats() {
+    if (mats) return true;
+    if (typeof THREE === "undefined") return false;
+    quadScene = new THREE.Scene();
+    quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute("position",
+      new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    geo.setAttribute("uv",
+      new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+    quad = new THREE.Mesh(geo);
+    quad.frustumCulled = false;
+    quadScene.add(quad);
+    sizeV = new THREE.Vector2();
+    mats = {
+      down: makeShader(FS_DOWN, {
+        tSrc: { value: null }, uTexel: { value: new THREE.Vector2() },
+        uThreshold: { value: BLOOM_THRESHOLD }, uKnee: { value: BLOOM_KNEE }
+      }),
+      up: makeShader(FS_UP, {
+        tSrc: { value: null }, uTexel: { value: new THREE.Vector2() },
+        uWeight: { value: 1 }
+      }, { blending: THREE.AdditiveBlending, transparent: true }),
+      comp: makeShader(FS_COMP, {
+        tScene: { value: null }, tBloom: { value: null },
+        uRes: { value: new THREE.Vector2(1, 1) },
+        uTime: { value: 0 }, uExposure: { value: 1.12 },
+        uBloom: { value: BLOOM_STRENGTH }, uCA: { value: CA_BASE },
+        uFocus: { value: 0 }, uVignette: { value: VIGNETTE },
+        uHurt: { value: 0 }, uLow: { value: 0 }, uDanger: { value: 0 },
+        uGrain: { value: 0 }, uAspect: { value: 1 }
+      })
+    };
+    return true;
+  }
+  function disposePost() {
+    if (!post) return;
+    safe(function () {
+      post.scene.dispose();
+      post.mips.forEach(function (m) { m.dispose(); });
+    });
+    post = null;
+  }
+  function ensureTargets(quality) {
+    renderer.getDrawingBufferSize(sizeV);
+    var w = Math.max(2, sizeV.x | 0), h = Math.max(2, sizeV.y | 0);
+    var samples = quality === "high" ? 4 : 0; // match GFX AA policy
+    var mipCount = tier === 1 ? 3 : quality === "high" ? 5 : 4;
+    if (post && post.w === w && post.h === h &&
+        post.samples === samples && post.mips.length === mipCount) return;
+    disposePost();
+    var opts = { type: THREE.HalfFloatType, depthBuffer: false,
+                 minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+    post = { w: w, h: h, samples: samples,
+             scene: new THREE.WebGLRenderTarget(w, h,
+               { type: THREE.HalfFloatType, samples: samples }),
+             mips: [] };
+    for (var i = 1; i <= mipCount; i++) {
+      post.mips.push(new THREE.WebGLRenderTarget(
+        Math.max(2, w >> i), Math.max(2, h >> i), opts));
+    }
+  }
+  function pass(mat, target) {
+    quad.material = mat;
+    renderer.setRenderTarget(target);
+    renderer.render(quadScene, quadCam);
+  }
+
+  /* ---------------- flashlight cone ---------------- */
+  function ensureCone() {
+    if (cone || typeof THREE === "undefined" ||
+        typeof camera === "undefined" || !camera) return;
+    var angle = (typeof flashlight !== "undefined" && flashlight)
+      ? flashlight.angle : 0.5;
+    var radius = Math.tan(Math.min(angle, 0.75)) * CONE_LENGTH;
+    var geo = new THREE.CylinderGeometry(0.035, radius, CONE_LENGTH,
+                                         24, 1, true);
+    geo.rotateX(Math.PI / 2);            // +Y (lens end) -> +Z (toward camera)
+    geo.translate(0, 0, -CONE_LENGTH / 2);
+    coneMat = new THREE.ShaderMaterial({
+      vertexShader: VS_CONE, fragmentShader: FS_CONE,
+      transparent: true, depthWrite: false, depthTest: true,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: {
+        uColor: { value: new THREE.Color(0xfff1d6) },
+        uStrength: { value: 0 }, uTime: { value: 0 }
+      }
+    });
+    cone = new THREE.Mesh(geo, coneMat);
+    cone.frustumCulled = false;
+    cone.renderOrder = 40; // after opaque + lamp cones, before HUD (DOM)
+    cone.visible = false;
+    camera.add(cone);
+  }
+  function tickCone(now, quality, dt) {
+    ensureCone();
+    if (!cone) return;
+    var on = quality !== "low" && tier < 2 &&
+      typeof flashlight !== "undefined" && flashlight &&
+      flashlight.intensity > 0 &&
+      (playing() || (typeof gameState !== "undefined" &&
+                     (gameState === "ship" || gameState === "paused")));
+    cone.visible = !!on;
+    if (!on) return;
+    // Track the real spotlight: position (incl. GFX/bob offsets),
+    // colour (incl. updateFlash wall dimming + battery flicker,
+    // which are already baked into intensity/colour upstream).
+    cone.position.copy(flashlight.position);
+    var full = (typeof FLASH_INTENSITY !== "undefined" && FLASH_INTENSITY)
+      ? FLASH_INTENSITY : 135;
+    var level = clamp01(flashlight.intensity / full);
+    var atmoScale = atmosphere() === "off" ? 0.25
+                  : atmosphere() === "high" ? 1.35 : 1.0;
+    var qScale = quality === "high" ? 1 : 0.7;
+    if (tier === 1) qScale *= 0.6;
+    coneMat.uniforms.uStrength.value =
+      CONE_STRENGTH * level * atmoScale * qScale;
+    coneMat.uniforms.uColor.value.copy(flashlight.color);
+    if (!flashReduced() && !motionOff()) {
+      coneMat.uniforms.uTime.value = now * 0.001 % 3600;
+    } // else frozen: steady cone, no animated streaks
+    void dt;
+  }
+
+  /* ---------------- holo / planet / crew cones ---------------- */
+  function sphereMat(frag, uniforms, extra) {
+    var o = { vertexShader: VS_SPHERE, fragmentShader: frag,
+              uniforms: uniforms };
+    if (extra) for (var k in extra) o[k] = extra[k];
+    return new THREE.ShaderMaterial(o);
+  }
+  function enhanceHologram(mesh, hex) {
+    return safe(function () {
+      if (!mesh || mesh.userData.w13Holo || typeof THREE === "undefined")
+        return false;
+      var old = mesh.material;
+      var mat = sphereMat(FS_HOLO, {
+        tMap: { value: old && old.map ? old.map : null },
+        uColor: { value: new THREE.Color(
+          hex !== undefined ? hex
+            : old && old.emissive ? old.emissive.getHex() : 0x7fe8f2) },
+        uTime: { value: 0 }, uSteady: { value: 0 },
+        uHasMap: { value: old && old.map ? 1 : 0 }
+      }, { transparent: true, depthWrite: false });
+      mesh.material = mat;
+      mesh.userData.w13Holo = true;
+      holo = mesh;
+      return true;
+    }, false);
+  }
+  function enhancePlanet(mesh, atmoMesh) {
+    return safe(function () {
+      if (!mesh || mesh.userData.w13Planet || typeof THREE === "undefined")
+        return false;
+      var old = mesh.material;
+      mesh.material = sphereMat(FS_PLANET, {
+        tMap: { value: old && old.map ? old.map : null },
+        uTint: { value: new THREE.Color(0xffffff) },
+        uHasMap: { value: old && old.map ? 1 : 0 }
+      });
+      mesh.userData.w13Planet = true;
+      planet = mesh;
+      if (atmoMesh && !atmoMesh.userData.w13Atmo) {
+        atmoMesh.material = sphereMat(FS_ATMO, {
+          uColor: { value: new THREE.Color(0x6fc8e8) },
+          uStrength: { value: 0.55 }
+        }, { transparent: true, depthWrite: false,
+             blending: THREE.AdditiveBlending, side: THREE.BackSide });
+        atmoMesh.userData.w13Atmo = true;
+        atmoShell = atmoMesh;
+      }
+      return true;
+    }, false);
+  }
+  function upgradeCrewCone(mesh) {
+    return safe(function () {
+      if (!mesh || mesh.userData.w13Cone || typeof THREE === "undefined")
+        return false;
+      mesh.material = new THREE.ShaderMaterial({
+        vertexShader: VS_CONE, fragmentShader: FS_CONE,
+        transparent: true, depthWrite: false, depthTest: true,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        uniforms: {
+          uColor: { value: new THREE.Color(0xffe9b8) },
+          uStrength: { value: CONE_STRENGTH * 1.5 }, // seen side-on: needs more
+          uTime: { value: 0 }
+        }
+      });
+      mesh.userData.w13Cone = true;
+      mesh.renderOrder = 39;
+      return true;
+    }, false);
+  }
+  /* Self-install scans. Crew: mp.crew is closure-visible.
+     Ship: holo/planet live in the Wave 7 IIFE, so find them by
+     their distinctive sphere radii; stop scanning once found
+     (hard cap so a renamed radius can't cost a traverse forever). */
+  function tickEnhancements(now) {
+    if (now - crewScanAt > 600) {
+      crewScanAt = now;
+      safe(function () {
+        if (typeof mp === "undefined" || !mp || !mp.crew) return;
+        mp.crew.forEach(function (e) {
+          if (e && e.model && e.model.cone) upgradeCrewCone(e.model.cone);
+        });
+      });
+    }
+    if ((!holo || !planet) && scans < 40 && now - scanAt > 1500 &&
+        typeof scene !== "undefined" && scene) {
+      scanAt = now; scans++;
+      safe(function () {
+        var foundAtmo = null;
+        scene.traverse(function (o) {
+          if (!o.isMesh || !o.geometry || o.geometry.type !== "SphereGeometry")
+            return;
+          var r = o.geometry.parameters && o.geometry.parameters.radius;
+          if (r === undefined) return;
+          if (!holo && Math.abs(r - 0.62) < 0.01) enhanceHologram(o);
+          else if (!planet && Math.abs(r - 13) < 0.05) planet = o;
+          else if (Math.abs(r - 13.7) < 0.05) foundAtmo = o;
+        });
+        if (planet && !planet.userData.w13Planet)
+          enhancePlanet(planet, foundAtmo);
+      });
+    }
+    // Keep shader uniforms in sync with setPlanet() map/emissive swaps.
+    safe(function () {
+      var t = flashReduced() || motionOff() ? 0 : now * 0.001 % 3600;
+      if (holo && holo.material.uniforms) {
+        var u = holo.material.uniforms;
+        u.uTime.value = t;
+        u.uSteady.value = flashReduced() ? 1 : 0;
+        if (holo.material.map && holo.material.map !== u.tMap.value) {
+          u.tMap.value = holo.material.map; u.uHasMap.value = 1;
+        }
+        if (holo.material.emissive && holo.material.emissive.isColor)
+          u.uColor.value.copy(holo.material.emissive);
+      }
+      if (planet && planet.material.uniforms) {
+        var pu = planet.material.uniforms;
+        if (planet.material.map && planet.material.map !== pu.tMap.value) {
+          pu.tMap.value = planet.material.map; pu.uHasMap.value = 1;
+        }
+      }
+      if (typeof mp !== "undefined" && mp && mp.crew) {
+        mp.crew.forEach(function (e) {
+          var c = e && e.model && e.model.cone;
+          if (c && c.userData.w13Cone && c.material.uniforms)
+            c.material.uniforms.uTime.value = t;
+        });
+      }
+    });
+  }
+
+  /* ---------------- fps floor ---------------- */
+  function tickFps(dt, quality) {
+    if (lastQuality !== quality) { // user/auto quality change: fresh start
+      lastQuality = quality; tier = 0; slowTime = 0; emaDt = 1 / 60;
+    }
+    var st = typeof gameState !== "undefined" ? gameState : null;
+    if (st !== lastState) {
+      if (lastState === "playing" && st !== "playing") {
+        tier = 0; slowTime = 0; // next shift starts full, re-earns drops
+      }
+      lastState = st;
+    }
+    if (!playing() || dt <= 0 || dt > 0.25) return; // menu throttle != slow
+    emaDt += (dt - emaDt) * 0.04;
+    var fps = 1 / Math.max(emaDt, 1e-4);
+    var floor = tier === 0 ? FPS_FLOOR_1 : FPS_FLOOR_2;
+    if (tier < 2 && fps < floor) {
+      slowTime += dt;
+      if (slowTime > 2.5) { tier++; slowTime = 0; emaDt = 1 / 60; }
+    } else {
+      slowTime = Math.max(0, slowTime - dt * 0.5);
+    }
+  }
+
+  /* ---------------- main entry ----------------
+     Returns true if W13 rendered the frame, false to let the
+     existing GFX renderPost()/direct path take it. Never throws. */
+  function render(now, qualityArg) {
+    if (!enabled || failed) return false;
+    if (typeof THREE === "undefined" || typeof renderer === "undefined" ||
+        !renderer || typeof scene === "undefined" || !scene ||
+        typeof camera === "undefined" || !camera) return false;
+    if (typeof softwareGL !== "undefined" && softwareGL) return false;
+    var quality = qualityOf(qualityArg);
+    if (quality === "low") { if (cone) cone.visible = false; return false; }
+    if (typeof now !== "number" || !isFinite(now)) now = performance.now();
+    var dt = lastNow ? Math.min(0.1, Math.max(0.0001, (now - lastNow) / 1000))
+                     : 1 / 60;
+    lastNow = now;
+    tickFps(dt, quality);
+    if (tier >= 2) { if (cone) cone.visible = false; return false; }
+
+    try {
+      if (!ensureMats()) return false;
+      ensureTargets(quality);
+      tickCone(now, quality, dt);
+      tickEnhancements(now);
+
+      /* --- smoothed effect drivers --- */
+      var isPlaying = playing();
+      var sprinting = isPlaying && typeof playerSprinting !== "undefined" &&
+                      !!playerSprinting && !motionOff();
+      sprintAmt += ((sprinting ? 1 : 0) - sprintAmt) * Math.min(1, dt * 5);
+      var hurt = isPlaying && typeof damageFlash !== "undefined"
+        ? clamp01(damageFlash) : 0;
+      hurtAmt += (hurt - hurtAmt) * Math.min(1, dt * 10);
+      var danger = 0;
+      if (isPlaying) {
+        danger = safe(function () {
+          var near = (typeof monster !== "undefined" && monster && monster.pos)
+            ? 1 - smooth(3, 12, Math.hypot(monster.pos.x - camera.position.x,
+                                           monster.pos.z - camera.position.z))
+            : 0;
+          var threat = (typeof X !== "undefined" && X && X.threat)
+            ? X.threat() : 0;
+          return Math.max(near * (monster && monster.state === "chase" ? 1 : 0.4),
+                          threat || 0);
+        }, 0);
+      }
+      dangerAmt += (clamp01(danger) - dangerAmt) * Math.min(1, dt * 3);
+
+      /* --- scene -> HDR --- */
+      renderer.setRenderTarget(post.scene);
+      renderer.render(scene, camera);
+
+      /* --- bloom chain --- */
+      var src = post.scene, i;
+      for (i = 0; i < post.mips.length; i++) {
+        mats.down.uniforms.tSrc.value = src.texture;
+        mats.down.uniforms.uTexel.value.set(1 / src.width, 1 / src.height);
+        mats.down.uniforms.uKnee.value = i === 0 ? BLOOM_KNEE : -1;
+        pass(mats.down, post.mips[i]);
+        src = post.mips[i];
+      }
+      var autoClear = renderer.autoClear;
+      renderer.autoClear = false;
+      for (i = post.mips.length - 1; i > 0; i--) {
+        mats.up.uniforms.tSrc.value = post.mips[i].texture;
+        mats.up.uniforms.uTexel.value.set(1 / post.mips[i].width,
+                                          1 / post.mips[i].height);
+        mats.up.uniforms.uWeight.value = BLOOM_MIP_DECAY;
+        pass(mats.up, post.mips[i - 1]);
+      }
+      renderer.autoClear = autoClear;
+
+      /* --- composite -> canvas --- */
+      var u = mats.comp.uniforms;
+      var inShip = typeof gameState !== "undefined" && gameState === "ship";
+      u.tScene.value = post.scene.texture;
+      u.tBloom.value = post.mips[0].texture;
+      u.uRes.value.set(post.w, post.h);
+      u.uAspect.value = post.w / Math.max(1, post.h);
+      u.uTime.value = now * 0.001 % 100;
+      /* Exposure: match the old fixed 1.12 at the default map
+         exposure (~0.98), then follow DeadShiftDark's brightness
+         slider / ship exposure from there. */
+      var exp = renderer.toneMappingExposure || 0.98;
+      u.uExposure.value = 1.12 * (exp / 0.98);
+      u.uBloom.value = BLOOM_STRENGTH * (tier === 1 ? 0.8 : 1);
+      u.uCA.value = isPlaying
+        ? CA_BASE + sprintAmt * CA_SPRINT +
+          hurtAmt * CA_HURT * (flashReduced() ? 0.3 : 1)
+        : CA_BASE * 0.5;
+      u.uFocus.value = (quality === "high" && tier === 0 && isPlaying)
+        ? 0.35 + sprintAmt * 0.45 + hurtAmt * 0.5 : 0;
+      u.uVignette.value = inShip ? VIGNETTE * 0.55 : VIGNETTE;
+      u.uHurt.value = hurtAmt;
+      u.uLow.value = (isPlaying && typeof health !== "undefined" &&
+                      health < 40 && health > 0)
+        ? 1 - health / 40 : 0;
+      u.uDanger.value = flashReduced() ? dangerAmt * 0.5 : dangerAmt;
+      u.uGrain.value = (quality === "high" && tier === 0 && isPlaying &&
+                        atmosphere() === "high" && !flashReduced() &&
+                        !motionOff()) ? GRAIN : 0;
+      pass(mats.comp, null);
+      return true;
+    } catch (e) {
+      /* Any failure: disable for the session, hand this frame (and
+         every later frame) back to the proven GFX pipeline. */
+      failed = true;
+      if (window.console) console.error("[W13] disabled, GFX fallback:", e);
+      safe(function () {
+        renderer.autoClear = true;
+        renderer.setRenderTarget(null);
+        if (cone) cone.visible = false;
+      });
+      disposePost();
+      return false;
+    }
+  }
+
+  /* Context loss: same permanent fallback. (GFX targets face the
+     same loss; W13 simply never competes during restore.) */
+  safe(function () {
+    if (typeof renderer !== "undefined" && renderer && renderer.domElement) {
+      renderer.domElement.addEventListener("webglcontextlost", function () {
+        failed = true; disposePost();
+        if (cone) cone.visible = false;
+      });
+    }
+  });
+
+  return {
+    version: "WAVE 13 · POST/VFX · PROTOCOL 3",
+    render: render,
+    setEnabled: function (on) {
+      enabled = !!on;
+      if (!enabled && cone) cone.visible = false;
+      return enabled;
+    },
+    enhanceHologram: enhanceHologram,
+    enhancePlanet: enhancePlanet,
+    upgradeCrewCone: upgradeCrewCone,
+    state: function () {
+      return {
+        enabled: enabled, failed: failed, tier: tier,
+        fpsEma: Math.round(1 / Math.max(emaDt, 1e-4)),
+        quality: qualityOf(null), atmosphere: atmosphere(),
+        flashReduce: flashReduced(), motionReduced: motionOff(),
+        grainOn: !!(mats && mats.comp.uniforms.uGrain.value > 0),
+        coneOn: !!(cone && cone.visible),
+        holo: !!holo, planet: !!planet, scans: scans,
+        targets: post ? post.w + "x" + post.h + " mips=" + post.mips.length
+                      : null
+      };
+    },
+    _test: { smooth: smooth, clamp01: clamp01 }
+  };
+})();
+if (typeof window !== "undefined") window.DeadShiftW13 = DeadShiftW13;
+
+try{var __b=window.__dsEnsureGFX;window.__dsEnsureGFX=function(){if(__b)__b();try{if(window.DeadShiftW13Mat)DeadShiftW13Mat.initAsync();}catch(e){}};}catch(e){}
 /* Start the render loop after DOMContentLoaded: the first frame pays
    shader compilation for the whole scene, and on software WebGL that
    can take seconds — it must not hold up the page becoming ready. */
